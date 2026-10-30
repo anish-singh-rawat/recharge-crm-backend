@@ -53,13 +53,15 @@ export const parseISTDate = (dateVal, isEndOfDay = false) => {
 
 export const buildDateRangeFilter = (startDate, endDate, field = 'createdAt') => {
   const filter = {};
-  if (startDate || endDate) {
+  const hasStart = startDate && String(startDate).trim() !== '';
+  const hasEnd = endDate && String(endDate).trim() !== '';
+  if (hasStart || hasEnd) {
     filter[field] = {};
-    if (startDate) {
+    if (hasStart) {
       const start = parseISTDate(startDate, false);
       if (start) filter[field].$gte = start;
     }
-    if (endDate) {
+    if (hasEnd) {
       const end = parseISTDate(endDate, true);
       if (end) filter[field].$lte = end;
     }

@@ -269,6 +269,7 @@ class RechargeTransactionRepository extends BaseRepository {
           totalCommission: { $sum: '$commission' },
           totalAmount: { $sum: '$amount' },
           transactionCount: { $sum: 1 },
+          totalTransactions: { $sum: 1 },
         },
       },
       {
@@ -284,6 +285,12 @@ class RechargeTransactionRepository extends BaseRepository {
         $project: {
           'user.password': 0,
           'user.refreshTokens': 0,
+        },
+      },
+      {
+        $addFields: {
+          totalCommission: { $round: ['$totalCommission', 2] },
+          totalAmount: { $round: ['$totalAmount', 2] },
         },
       },
       { $sort: { totalCommission: -1 } },

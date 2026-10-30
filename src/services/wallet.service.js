@@ -17,7 +17,11 @@ export const walletService = {
   async getWallet(userId) {
     const wallet = await walletRepository.findByUserId(userId);
     if (!wallet) throw new NotFoundError('Wallet not found');
-    return wallet;
+    const commission = await this.getMyCommission(userId);
+    const walletObj = wallet.toObject ? wallet.toObject() : { ...wallet };
+    walletObj.commission = commission;
+    walletObj.totalCommission = commission.totalCommission;
+    return walletObj;
   },
 
   async credit(targetUserId, amount, description, remarks = '', performedBy) {

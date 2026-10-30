@@ -32,19 +32,19 @@ export const paginationQuery = [
     .toInt(),
   query('limit')
     .optional()
-    .isInt({ min: 1, max: 100 })
-    .withMessage('limit must be between 1 and 100')
+    .isInt({ min: 1, max: 100000 })
+    .withMessage('limit must be between 1 and 100000')
     .toInt(),
 ];
 
 export const dateRangeQuery = [
   query('startDate')
-    .optional()
+    .optional({ values: 'falsy' })
     .isISO8601()
     .withMessage('startDate must be a valid ISO 8601 date')
     .toDate(),
   query('endDate')
-    .optional()
+    .optional({ values: 'falsy' })
     .isISO8601()
     .withMessage('endDate must be a valid ISO 8601 date')
     .toDate(),
