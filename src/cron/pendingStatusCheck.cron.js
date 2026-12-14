@@ -2,6 +2,7 @@ import cron from 'node-cron';
 import { rechargeTransactionRepository } from '../repositories/recharge.repository.js';
 import { walletRepository } from '../repositories/wallet.repository.js';
 import { walletService } from '../services/wallet.service.js';
+import { resolveProviderNameForTxn } from '../services/recharge.service.js';
 import { mroboticsProvider } from '../services/providers/mrobotics/index.js';
 import { realroboProvider } from '../services/providers/realrobo/index.js';
 import { notificationRepository } from '../repositories/notification.repository.js';
@@ -24,8 +25,9 @@ const checkPendingBatch = async () => {
 
     for (const txn of pending) {
       try {
-        // Route to correct provider based on which one processed this txn
-        const isRealRobo = txn.usedProvider === 'realrobo';
+        // Route to correct provider based on usedProvider or operator's configured routing
+        const providerName = await resolveProviderNameForTxn(txn);
+        const isRealRobo = providerName === 'realrobo';
         const provider = isRealRobo ? realroboProvider : mroboticsProvider;
 
         // RealRobo uses our internal txnId (req_id); MRobotics uses providerTxnId or txnId
@@ -47,6 +49,7 @@ const checkPendingBatch = async () => {
         await rechargeTransactionRepository.updateStatus(txn.txnId, statusResult.status, {
           providerStatus: statusResult.providerStatus,
           providerMessage: statusResult.message,
+          ...(!txn.usedProvider && { usedProvider: providerName }),
           ...(statusResult.operatorRef && { operatorRef: statusResult.operatorRef }),
           ...(statusResult.providerTxnId && { providerTxnId: statusResult.providerTxnId }),
         });

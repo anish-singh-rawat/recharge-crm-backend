@@ -33,7 +33,7 @@ class RechargeTransactionRepository extends BaseRepository {
 
     return RechargeTransaction.findOne(query)
       .select('+providerRequest +providerResponse')
-      .populate('operator', 'name code type')
+      .populate('operator', 'name code type primaryProvider secondaryProvider')
       .populate('circle', 'name code')
       .lean();
   }
@@ -166,6 +166,7 @@ class RechargeTransactionRepository extends BaseRepository {
       status: { $in: [TRANSACTION_STATUS.PENDING, TRANSACTION_STATUS.PROCESSING] },
       initiatedAt: { $lt: new Date(Date.now() - 5 * 60 * 1000) },
     })
+      .populate('operator', 'name code type primaryProvider secondaryProvider')
       .limit(100)
       .lean();
   }

@@ -41,6 +41,21 @@ async function getProviderPriority() {
   return ['mrobotics'];
 }
 
+export async function resolveProviderNameForTxn(txn) {
+  if (txn?.usedProvider === 'realrobo' || txn?.usedProvider === 'mrobotics') {
+    return txn.usedProvider;
+  }
+  if (txn?.operator?.primaryProvider) {
+    return txn.operator.primaryProvider;
+  }
+  if (txn?.operator) {
+    const op = await operatorRepository.findById(txn.operator).catch(() => null);
+    if (op?.primaryProvider) return op.primaryProvider;
+  }
+  const priority = await getProviderPriority();
+  return priority[0] || 'mrobotics';
+}
+
 async function getRealroboOperatorCodes() {
   try {
     const setting = await Setting.findOne({ key: 'recharge.realrobo.operatorCodes' }).lean();
@@ -87,6 +102,10 @@ async function callProviderWithFallback({ mobileNumber, amount, operator, circle
   for (const providerName of priority) {
     try {
       rechargeLogger.info('Trying provider', { provider: providerName, txnId });
+      await rechargeTransactionRepository.updateOne(
+        { txnId },
+        { $set: { usedProvider: providerName } },
+      ).catch(() => {});
 
       let result;
 
@@ -470,16 +489,24 @@ export const rechargeService = {
 
     if ([TRANSACTION_STATUS.PENDING, TRANSACTION_STATUS.PROCESSING].includes(txn.status)) {
       try {
-        const provider = txn.usedProvider === 'realrobo' ? realroboProvider : mroboticsProvider;
-        const statusResult = await provider.checkStatus(txn.txnId);
+        const providerName = await resolveProviderNameForTxn(txn);
+        const provider = providerName === 'realrobo' ? realroboProvider : mroboticsProvider;
+        const checkId = providerName === 'mrobotics'
+          ? (txn.providerTxnId || txn.txnId)
+          : txn.txnId;
+        const statusResult = providerName === 'realrobo'
+          ? await provider.checkStatus(checkId)
+          : await provider.checkStatus(checkId, txn.txnId);
         if (statusResult.status !== txn.status) {
           await rechargeTransactionRepository.updateStatus(txn.txnId, statusResult.status, {
             providerStatus: statusResult.providerStatus,
             providerMessage: statusResult.message,
+            ...(!txn.usedProvider && { usedProvider: providerName }),
             ...(statusResult.providerTxnId && { providerTxnId: statusResult.providerTxnId }),
             ...(statusResult.operatorRef && { operatorRef: statusResult.operatorRef }),
           });
           txn.status = statusResult.status;
+          if (!txn.usedProvider) txn.usedProvider = providerName;
           if (statusResult.providerTxnId) txn.providerTxnId = statusResult.providerTxnId;
           if (statusResult.operatorRef) txn.operatorRef = statusResult.operatorRef;
         }
@@ -621,8 +648,9 @@ export const rechargeService = {
     const txn = await rechargeTransactionRepository.findByTxnIdFull(txnId);
     if (!txn) throw new NotFoundError('Transaction not found');
 
-    const provider = txn.usedProvider === 'realrobo' ? realroboProvider : mroboticsProvider;
-    const checkId = txn.usedProvider === 'mrobotics'
+    const providerName = await resolveProviderNameForTxn(txn);
+    const provider = providerName === 'realrobo' ? realroboProvider : mroboticsProvider;
+    const checkId = providerName === 'mrobotics'
       ? (txn.providerTxnId || txn.txnId)
       : txn.txnId;
 
@@ -696,6 +724,7 @@ export const rechargeService = {
     const updatedTxn = await rechargeTransactionRepository.updateStatus(txn.txnId, statusResult.status, {
       providerStatus: statusResult.providerStatus,
       providerMessage: statusResult.message,
+      ...(!txn.usedProvider && { usedProvider: providerName }),
       ...(statusResult.providerTxnId && { providerTxnId: statusResult.providerTxnId }),
       ...(statusResult.operatorRef && { operatorRef: statusResult.operatorRef }),
     });
