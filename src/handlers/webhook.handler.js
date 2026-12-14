@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { Router } from 'express';
 import { mroboticsProvider } from '../services/providers/mrobotics/index.js';
 import { realroboProvider } from '../services/providers/realrobo/index.js';
@@ -43,41 +44,80 @@ const processWebhookPayload = async (webhookLog, normalised) => {
     txn.status === TRANSACTION_STATUS.FAILED &&
     txn.refundAmount > 0
   ) {
+    const session = await mongoose.startSession();
+    session.startTransaction();
     try {
-      const walletId = txn.wallet?._id || txn.wallet;
-      const currentWallet = await walletRepository.model.findById(walletId);
-      const balanceBefore = currentWallet?.balance ?? 0;
-      const balanceAfter = parseFloat((balanceBefore - txn.refundAmount).toFixed(2));
-
-      await walletRepository.model.findByIdAndUpdate(walletId, {
-        $inc: { balance: -txn.refundAmount, totalDebited: txn.refundAmount },
-        $set: { lastTransactionAt: new Date() },
-      });
-
-      await walletTransactionRepository.create({
-        wallet: walletId,
-        user: txn.user,
-        txnId: generateWalletTxnId(),
-        type: WALLET_TRANSACTION_TYPE.DEBIT,
-        amount: txn.refundAmount,
-        balanceBefore,
-        balanceAfter,
-        description: `Recharge confirmed SUCCESS via webhook - reversal of previous timeout refund`,
-        referenceId: txn.txnId,
-        referenceType: 'RECHARGE',
-      });
-
-      await rechargeTransactionRepository.updateOne(
-        { txnId: txn.txnId },
-        { $set: { refundAmount: 0 } }
+      const claimedTxn = await rechargeTransactionRepository.model.findOneAndUpdate(
+        {
+          txnId: txn.txnId,
+          status: TRANSACTION_STATUS.FAILED,
+          refundAmount: { $gt: 0 },
+        },
+        { $set: { refundAmount: 0 } },
+        { new: false, session },
       );
+
+      if (!claimedTxn) {
+        await session.abortTransaction();
+        await webhookLogRepository.markProcessed(webhookLog._id, 'Transaction already re-debited or state changed');
+        return;
+      }
+
+      const walletId = txn.wallet?._id || txn.wallet;
+      const preWallet = await walletRepository.model.findOneAndUpdate(
+        { _id: walletId, balance: { $gte: claimedTxn.refundAmount } },
+        {
+          $inc: { balance: -claimedTxn.refundAmount, totalDebited: claimedTxn.refundAmount },
+          $set: { lastTransactionAt: new Date() },
+        },
+        { new: false, session },
+      );
+
+      if (!preWallet) {
+        await session.abortTransaction();
+        const errMsg = `Re-debit failed on webhook SUCCESS: insufficient wallet balance for ₹${claimedTxn.refundAmount}`;
+        webhookLogger.error(errMsg, { txnId: txn.txnId, amount: claimedTxn.refundAmount });
+        await webhookLogRepository.markProcessed(webhookLog._id, errMsg);
+        return;
+      }
+
+      const balanceBefore = preWallet.balance;
+      const balanceAfter = parseFloat((balanceBefore - claimedTxn.refundAmount).toFixed(2));
+
+      await walletTransactionRepository.model.create(
+        [
+          {
+            wallet: walletId,
+            user: txn.user,
+            txnId: generateWalletTxnId(),
+            type: WALLET_TRANSACTION_TYPE.DEBIT,
+            amount: claimedTxn.refundAmount,
+            balanceBefore,
+            balanceAfter,
+            description: 'Recharge confirmed SUCCESS via webhook - reversal of previous timeout refund',
+            referenceId: txn.txnId,
+            referenceType: 'RECHARGE',
+          },
+        ],
+        { session },
+      );
+
+      await session.commitTransaction();
 
       webhookLogger.info('Re-debited previously refunded txn on webhook SUCCESS confirmation', {
         txnId: txn.txnId,
-        amount: txn.refundAmount,
+        amount: claimedTxn.refundAmount,
       });
     } catch (err) {
-      webhookLogger.error('Failed to re-debit wallet on webhook SUCCESS', { txnId: txn.txnId, error: err.message });
+      await session.abortTransaction();
+      webhookLogger.error('Failed to re-debit wallet on webhook SUCCESS — aborting status update', {
+        txnId: txn.txnId,
+        error: err.message,
+      });
+      await webhookLogRepository.markProcessed(webhookLog._id, `Re-debit failed: ${err.message}`);
+      return;
+    } finally {
+      session.endSession();
     }
   }
 

@@ -78,16 +78,39 @@ class RechargeTransactionRepository extends BaseRepository {
     const query = mongoose.Types.ObjectId.isValid(String(txnId)) && String(txnId).length === 24
       ? { $or: [{ txnId: String(txnId) }, { _id: txnId }] }
       : { txnId: String(txnId) };
+
+    const setFields = {
+      status,
+      ...updateData,
+      ...(status === TRANSACTION_STATUS.SUCCESS && { completedAt: new Date() }),
+      ...(status === TRANSACTION_STATUS.REFUNDED && { refundedAt: new Date() }),
+    };
+
+    if (updateData.commission === undefined) {
+      if ([
+        TRANSACTION_STATUS.FAILED,
+        TRANSACTION_STATUS.REFUNDED,
+        TRANSACTION_STATUS.REVERSED,
+        TRANSACTION_STATUS.TIMEOUT,
+      ].includes(status)) {
+        setFields.commission = 0;
+      } else if (status === TRANSACTION_STATUS.SUCCESS) {
+        const existing = await RechargeTransaction.findOne(query, {
+          amount: 1,
+          commissionRate: 1,
+          commission: 1,
+        }).lean();
+        if (existing && !(existing.commission > 0) && existing.commissionRate > 0) {
+          setFields.commission = parseFloat(
+            ((existing.amount || 0) * existing.commissionRate).toFixed(2),
+          );
+        }
+      }
+    }
+
     return RechargeTransaction.findOneAndUpdate(
       query,
-      {
-        $set: {
-          status,
-          ...updateData,
-          ...(status === TRANSACTION_STATUS.SUCCESS && { completedAt: new Date() }),
-          ...(status === TRANSACTION_STATUS.REFUNDED && { refundedAt: new Date() }),
-        },
-      },
+      { $set: setFields },
       { new: true },
     )
       .populate('operator', 'name code type')
@@ -118,6 +141,7 @@ class RechargeTransactionRepository extends BaseRepository {
           isInDeadLetter: true,
           isRetryable: false,
           status: TRANSACTION_STATUS.FAILED,
+          commission: 0,
         },
       },
       { new: true },

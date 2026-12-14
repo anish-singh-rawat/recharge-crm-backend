@@ -3,6 +3,7 @@ import { User } from '../models/index.js';
 import { sha256Hash } from '../utils/crypto.util.js';
 import { AuthenticationError, AuthorizationError } from '../helpers/error.helper.js';
 import { asyncHandler } from '../utils/async.util.js';
+import env from '../config/env.js';
 
 export const authenticateApiKey = asyncHandler(async (req, res, next) => {
   let raw =
@@ -84,7 +85,7 @@ export const authenticateApiKey = asyncHandler(async (req, res, next) => {
     role: user.role,
     permissions: apiKey.permissions?.length ? apiKey.permissions : (user.permissions || []),
     wallet: user.wallet,
-    commissionRate: user.commissionRate || 0,
+    commissionRate: user.commissionRate ?? env.wallet.commissionRate,
     operatorCommissions: user.operatorCommissions || [],
     apiAccessEnabled: user.apiAccessEnabled || false,
   };

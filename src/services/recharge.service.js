@@ -277,7 +277,6 @@ export const rechargeService = {
     );
     const commissionRate =
       operatorCommissionEntry?.rate ?? user.commissionRate ?? env.wallet.commissionRate;
-    const commission = parseFloat((amount * commissionRate).toFixed(2));
 
     await rechargeTransactionRepository.create({
       txnId,
@@ -292,7 +291,7 @@ export const rechargeService = {
       type,
       status: TRANSACTION_STATUS.INITIATED,
       commissionRate,
-      commission,
+      commission: 0,
       netAmount: amount,        // actual recharge value delivered — commission is earned, not deducted
       maxRetries: env.retry.maxAttempts,
       ipAddress: requestMeta.ipAddress || '',
@@ -642,47 +641,56 @@ export const rechargeService = {
       return { txn, changed: false, newStatus: statusResult.status, statusResult };
     }
 
-    // If provider says SUCCESS but we previously failed+refunded — re-debit the refund
+    // If provider says SUCCESS but we previously failed+refunded — re-debit the refund atomically
     if (
       statusResult.status === TRANSACTION_STATUS.SUCCESS &&
       txn.status === TRANSACTION_STATUS.FAILED &&
       txn.refundAmount > 0
     ) {
       const wallet = await walletRepository.findByUserId(txn.user?._id?.toString() || txn.user?.toString());
-      if (wallet) {
-        const existingWallet = await walletRepository.model.findById(wallet._id);
-        const balanceBefore = existingWallet?.balance ?? 0;
-        const balanceAfter = parseFloat((balanceBefore - txn.refundAmount).toFixed(2));
+      if (!wallet) throw new WalletError('Wallet not found for re-debit');
 
-        await walletRepository.model.findByIdAndUpdate(wallet._id, {
+      const preWallet = await walletRepository.model.findOneAndUpdate(
+        { _id: wallet._id, balance: { $gte: txn.refundAmount } },
+        {
           $inc: { balance: -txn.refundAmount, totalDebited: txn.refundAmount },
           $set: { lastTransactionAt: new Date() },
-        });
+        },
+        { new: false },
+      ).lean();
 
-        await walletTransactionRepository.create({
-          wallet: wallet._id,
-          user: txn.user,
-          txnId: generateWalletTxnId(),
-          type: WALLET_TRANSACTION_TYPE.DEBIT,
-          amount: txn.refundAmount,
-          balanceBefore,
-          balanceAfter,
-          description: `Admin sync: recharge confirmed SUCCESS — reversal of timeout refund`,
-          referenceId: txn.txnId,
-          referenceType: 'RECHARGE',
-        });
-
-        await rechargeTransactionRepository.updateOne(
-          { txnId: txn.txnId },
-          { $set: { refundAmount: 0 } },
+      if (!preWallet) {
+        throw new WalletError(
+          `Cannot mark SUCCESS: insufficient wallet balance to re-debit refunded ₹${txn.refundAmount}`,
         );
-
-        rechargeLogger.info('Admin sync: re-debited wallet after timeout refund reversal', {
-          txnId,
-          amount: txn.refundAmount,
-          performedBy,
-        });
       }
+
+      const balanceBefore = preWallet.balance;
+      const balanceAfter = parseFloat((balanceBefore - txn.refundAmount).toFixed(2));
+
+      await walletTransactionRepository.create({
+        wallet: wallet._id,
+        user: txn.user,
+        txnId: generateWalletTxnId(),
+        type: WALLET_TRANSACTION_TYPE.DEBIT,
+        amount: txn.refundAmount,
+        balanceBefore,
+        balanceAfter,
+        description: `Admin sync: recharge confirmed SUCCESS — reversal of timeout refund`,
+        referenceId: txn.txnId,
+        referenceType: 'RECHARGE',
+      });
+
+      await rechargeTransactionRepository.updateOne(
+        { txnId: txn.txnId },
+        { $set: { refundAmount: 0 } },
+      );
+
+      rechargeLogger.info('Admin sync: re-debited wallet after timeout refund reversal', {
+        txnId,
+        amount: txn.refundAmount,
+        performedBy,
+      });
     }
 
     const updatedTxn = await rechargeTransactionRepository.updateStatus(txn.txnId, statusResult.status, {

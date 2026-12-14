@@ -3,6 +3,7 @@ import { User } from '../models/index.js';
 import { AuthenticationError } from '../helpers/error.helper.js';
 import { asyncHandler } from '../utils/async.util.js';
 import logger from '../config/logger.js';
+import env from '../config/env.js';
 
 export const authenticate = asyncHandler(async (req, res, next) => {
   const token = extractBearerToken(req.headers.authorization)
@@ -46,7 +47,7 @@ export const authenticate = asyncHandler(async (req, res, next) => {
     role: user.role,
     permissions: user.permissions || [],
     wallet: user.wallet,
-    commissionRate: user.commissionRate || 0,
+    commissionRate: user.commissionRate ?? env.wallet.commissionRate,
     operatorCommissions: user.operatorCommissions || [],
     apiAccessEnabled: user.apiAccessEnabled || false,
   };
@@ -80,7 +81,7 @@ export const optionalAuthenticate = asyncHandler(async (req, res, next) => {
         role: user.role,
         permissions: user.permissions || [],
         wallet: user.wallet,
-        commissionRate: user.commissionRate || 0,
+        commissionRate: user.commissionRate ?? env.wallet.commissionRate,
         operatorCommissions: user.operatorCommissions || [],
       };
     }

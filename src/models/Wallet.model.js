@@ -31,6 +31,10 @@ const walletSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    withdrawnCommission: {
+      type: Number,
+      default: 0,
+    },
     status: {
       type: String,
       enum: Object.values(WALLET_STATUS),

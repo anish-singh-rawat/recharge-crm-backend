@@ -3,6 +3,7 @@ import { sha256Hash } from '../utils/crypto.util.js';
 import { AuthenticationError, AuthorizationError } from '../helpers/error.helper.js';
 import { asyncHandler } from '../utils/async.util.js';
 import logger from '../config/logger.js';
+import env from '../config/env.js';
 
 export const authenticateApiKey = asyncHandler(async (req, res, next) => {
   const rawKey = req.headers['x-api-key'];
@@ -43,7 +44,7 @@ export const authenticateApiKey = asyncHandler(async (req, res, next) => {
     role: user.role,
     permissions: apiKey.permissions.length > 0 ? apiKey.permissions : (user.permissions || []),
     wallet: user.wallet,
-    commissionRate: user.commissionRate || 0,
+    commissionRate: user.commissionRate ?? env.wallet.commissionRate,
     operatorCommissions: user.operatorCommissions || [],
     apiKeyId: apiKey._id,
     apiKeyName: apiKey.name,

@@ -64,6 +64,10 @@ const processRetryBatch = async () => {
               providerMessage: providerResult.message,
               isRetryable: false,
               lastRetryAt: new Date(),
+              commission:
+                providerResult.status === TRANSACTION_STATUS.SUCCESS
+                  ? parseFloat(((txn.amount || 0) * (txn.commissionRate || 0)).toFixed(2))
+                  : 0,
             },
             $inc: { retryCount: 1 },
           },

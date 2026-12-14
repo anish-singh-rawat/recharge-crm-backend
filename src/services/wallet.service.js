@@ -220,18 +220,23 @@ export const walletService = {
     const totalCommission = parseFloat((result[0]?.totalCommission || 0).toFixed(2));
     const totalTransactions = result[0]?.totalTransactions || 0;
 
-    const alreadyWithdrawn = await walletTransactionRepository.model.aggregate([
-      {
-        $match: {
-          user: new mongoose.Types.ObjectId(userId),
-          type: WALLET_TRANSACTION_TYPE.COMMISSION,
-          referenceType: 'COMMISSION_WITHDRAWAL',
+    const [alreadyWithdrawn, walletDoc] = await Promise.all([
+      walletTransactionRepository.model.aggregate([
+        {
+          $match: {
+            user: new mongoose.Types.ObjectId(userId),
+            type: WALLET_TRANSACTION_TYPE.COMMISSION,
+            referenceType: 'COMMISSION_WITHDRAWAL',
+          },
         },
-      },
-      { $group: { _id: null, total: { $sum: '$amount' } } },
+        { $group: { _id: null, total: { $sum: '$amount' } } },
+      ]),
+      walletRepository.model.findOne({ user: userId }).select('withdrawnCommission').lean(),
     ]);
 
-    const withdrawn = parseFloat((alreadyWithdrawn[0]?.total || 0).toFixed(2));
+    const ledgerWithdrawn = parseFloat((alreadyWithdrawn[0]?.total || 0).toFixed(2));
+    const storedWithdrawn = parseFloat((walletDoc?.withdrawnCommission || 0).toFixed(2));
+    const withdrawn = parseFloat(Math.max(ledgerWithdrawn, storedWithdrawn).toFixed(2));
     const available = parseFloat(Math.max(0, totalCommission - withdrawn).toFixed(2));
 
     return {
@@ -260,31 +265,44 @@ export const walletService = {
         throw new WalletError('No commission available to withdraw');
       }
 
-      const wallet = await walletRepository.findByUserId(userId);
-      if (!wallet) throw new NotFoundError('Wallet not found');
-
-      assertWalletCanCredit(wallet, commissionData.available);
-
       const amount = commissionData.available;
       const session = await mongoose.startSession();
       session.startTransaction();
 
       try {
+        const wallet = await walletRepository.findByUserIdWithLock(userId, session);
+        if (!wallet) throw new NotFoundError('Wallet not found');
+
+        assertWalletCanCredit(wallet, amount);
+
         const updatedWallet = await walletRepository.creditBalance(wallet._id, amount, session);
+        const newTotalWithdrawn = parseFloat((commissionData.withdrawn + amount).toFixed(2));
+        await walletRepository.model.updateOne(
+          { _id: wallet._id },
+          { $set: { withdrawnCommission: newTotalWithdrawn } },
+          { session },
+        );
+        const balanceAfter = updatedWallet.balance;
+        const balanceBefore = parseFloat((balanceAfter - amount).toFixed(2));
         const txnId = generateWalletTxnId();
 
-        const txn = await walletTransactionRepository.create({
-          wallet: wallet._id,
-          user: userId,
-          txnId,
-          type: WALLET_TRANSACTION_TYPE.COMMISSION,
-          amount,
-          balanceBefore: wallet.balance,
-          balanceAfter: updatedWallet.balance,
-          description: `Commission withdrawal — ₹${amount.toFixed(2)}`,
-          referenceType: 'COMMISSION_WITHDRAWAL',
-          performedBy: userId,
-        });
+        const [txn] = await walletTransactionRepository.model.create(
+          [
+            {
+              wallet: wallet._id,
+              user: userId,
+              txnId,
+              type: WALLET_TRANSACTION_TYPE.COMMISSION,
+              amount,
+              balanceBefore,
+              balanceAfter,
+              description: `Commission withdrawal — ₹${amount.toFixed(2)}`,
+              referenceType: 'COMMISSION_WITHDRAWAL',
+              performedBy: userId,
+            },
+          ],
+          { session },
+        );
 
         await session.commitTransaction();
 
