@@ -114,7 +114,9 @@ const env = {
     defaultLimit: parseFloat(process.env.WALLET_DEFAULT_LIMIT) || 100000,
     minRechargeAmount: parseFloat(process.env.WALLET_MIN_RECHARGE_AMOUNT) || 10,
     maxRechargeAmount: parseFloat(process.env.WALLET_MAX_RECHARGE_AMOUNT) || 10000,
-    commissionRate: parseFloat(process.env.COMMISSION_RATE) || 0.02,
+    commissionRate: Number.isFinite(parseFloat(process.env.COMMISSION_RATE))
+      ? parseFloat(process.env.COMMISSION_RATE)
+      : 0,
   },
   cron: {
     retrySchedule: process.env.CRON_RETRY_SCHEDULE || '*/5 * * * *',

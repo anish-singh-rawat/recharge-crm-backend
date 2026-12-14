@@ -48,7 +48,7 @@ const seedSettings = async () => {
     { key: 'wallet.defaultLimit', value: 100000, displayName: 'Default Wallet Limit', group: 'wallet', dataType: 'number', isPublic: false },
     { key: 'wallet.minRechargeAmount', value: 10, displayName: 'Min Recharge Amount', group: 'wallet', dataType: 'number', isPublic: true },
     { key: 'wallet.maxRechargeAmount', value: 10000, displayName: 'Max Recharge Amount', group: 'wallet', dataType: 'number', isPublic: true },
-    { key: 'wallet.commissionRate', value: 0.02, displayName: 'Default Commission Rate', group: 'wallet', dataType: 'number', isPublic: false },
+    { key: 'wallet.commissionRate', value: 0, displayName: 'Default Commission Rate', group: 'wallet', dataType: 'number', isPublic: false },
     { key: 'recharge.retryEnabled', value: true, displayName: 'Retry Enabled', group: 'recharge', dataType: 'boolean', isPublic: false },
     { key: 'recharge.maxRetries', value: 3, displayName: 'Max Retry Attempts', group: 'recharge', dataType: 'number', isPublic: false },
     { key: 'app.maintenanceMode', value: false, displayName: 'Maintenance Mode', group: 'general', dataType: 'boolean', isPublic: true },

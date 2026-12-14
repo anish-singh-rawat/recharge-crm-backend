@@ -51,7 +51,7 @@ export const authService = {
         password,
         role,
         businessName: businessName || '',
-        commissionRate: commissionRate || env.wallet.commissionRate,
+        commissionRate: commissionRate ?? 0,
         createdBy,
         parentId: createdBy,
       });

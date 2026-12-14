@@ -276,7 +276,7 @@ export const rechargeService = {
       (c) => c.operator?.toString() === operator._id.toString(),
     );
     const commissionRate =
-      operatorCommissionEntry?.rate ?? user.commissionRate ?? env.wallet.commissionRate;
+      operatorCommissionEntry?.rate ?? user.commissionRate ?? 0;
 
     await rechargeTransactionRepository.create({
       txnId,
