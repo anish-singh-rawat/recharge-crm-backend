@@ -792,14 +792,14 @@ class PartnerOrderService {
       );
     }
 
-    // Trigger asynchronous queue in background with 5-10 second random delay
+    // Trigger asynchronous queue in background for instant delivery
     this._processNotificationQueue(queueItems);
 
     return {
       success: true,
       totalQueued: queueItems.length,
       skippedNoPhone,
-      message: `Queued ${queueItems.length} WhatsApp payment notifications with a 5–10s random delay.`,
+      message: `Queued ${queueItems.length} WhatsApp payment notifications for instant delivery.`,
     };
   }
 
@@ -849,25 +849,6 @@ class PartnerOrderService {
         logger.error(
           `[PartnerOrder] Failed notification to ${item.partnerName} (${item.mobileNumber}): ${err.message}`
         );
-      }
-
-      // Random delay between 5 to 10 seconds (5000ms - 10000ms) before sending next message
-      if (i < items.length - 1) {
-        const randomDelay = Math.floor(Math.random() * 5000) + 5000;
-        logger.info(`[PartnerOrder] Waiting ${(randomDelay / 1000).toFixed(1)}s before next message...`);
-
-        if (io) {
-          io.to('admins').emit('partner-order:notification-progress', {
-            type: 'cooldown',
-            total: items.length,
-            current: i + 1,
-            sent: sentCount,
-            failed: failedCount,
-            cooldownMs: randomDelay,
-          });
-        }
-
-        await sleep(randomDelay);
       }
     }
 

@@ -55,11 +55,10 @@ class MessageQueue {
     } catch (err) {
       reject(err);
     } finally {
-      const cooldown = 2000 + Math.floor(Math.random() * 1500);
-      setTimeout(() => {
+      setImmediate(() => {
         this.processing = false;
         this.processNext();
-      }, cooldown);
+      });
     }
   }
 
@@ -499,29 +498,6 @@ class WhatsAppService {
           }
         } catch (err) {
           logger.warn(`[WhatsApp] onWhatsApp check fallback for ${cleanNumber}: ${err.message}`);
-        }
-
-        const isSelf = this.userPhone && (cleanNumber === this.userPhone || targetJid.includes(this.userPhone));
-
-        if (!isSelf) {
-          try {
-            await this.sock.presenceSubscribe(targetJid);
-          } catch (_) {}
-          await sleep(300 + Math.floor(Math.random() * 250));
-
-          try {
-            await this.sock.sendPresenceUpdate('composing', targetJid);
-          } catch (_) {}
-
-          const typingDelay = Math.min(Math.max(cleanText.length * 25, 1000), 2200) + Math.floor(Math.random() * 300);
-          await sleep(typingDelay);
-
-          try {
-            await this.sock.sendPresenceUpdate('paused', targetJid);
-          } catch (_) {}
-          await sleep(150);
-        } else {
-          await sleep(250);
         }
 
         const result = await this.sock.sendMessage(targetJid, { text: cleanText });
