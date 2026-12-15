@@ -135,10 +135,10 @@ class WhatsAppService {
           setTimeout(() => reject(new Error('Version fetch timeout')), 2000)
         );
         const { version } = await Promise.race([fetchPromise, timeoutPromise]);
-        this._version = version || [2, 3000, 1043857760];
+        this._version = version || [2, 3000, 1058448691];
         logger.info(`[WhatsApp] Baileys WA version: ${this._version.join('.')}`);
       } catch {
-        this._version = [2, 3000, 1043857760];
+        this._version = [2, 3000, 1058448691];
         logger.info(`[WhatsApp] Using cached WA version: ${this._version.join('.')}`);
       }
     }
@@ -269,7 +269,7 @@ class WhatsAppService {
     const version = this._version || [2, 3000, 1043857760];
     const socketId = ++this._socketId;
 
-    const browserIdentity = ['WhatsApp', 'Chrome', '3.0'];
+    const browserIdentity = Browsers.macOS('Chrome');
 
     const sock = makeWASocket({
       version,
@@ -279,7 +279,7 @@ class WhatsAppService {
         keys: makeCacheableSignalKeyStore(state.keys, baileysLogger),
       },
       browser: browserIdentity,
-      printQRInTerminal: false,
+      defaultQueryTimeoutMs: 60_000,
       keepAliveIntervalMs: 30_000,
       retryRequestDelayMs: 2_000,
       markOnlineOnConnect: true,
@@ -288,6 +288,7 @@ class WhatsAppService {
       fireInitQueries: true,
       maxMsgRetryCount: 5,
       emitOwnEvents: true,
+      getMessage: async () => undefined,
       patchMessageBeforeSending: (message) => message,
     });
 
@@ -531,7 +532,9 @@ class WhatsAppService {
           jid: targetJid,
         };
       } catch (err) {
-        logger.error(`[WhatsApp] Failed to send message to ${cleanNumber}: ${err.message}`);
+        logger.error(
+          `[WhatsApp] Failed to send message to ${cleanNumber}: ${err.message}${err.data ? ` (data: ${JSON.stringify(err.data)})` : ''}`
+        );
         throw err;
       }
     });
