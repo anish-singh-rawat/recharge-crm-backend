@@ -32,38 +32,42 @@ function toJid(number) {
 
 
 class MessageQueue {
-  constructor() {
+  constructor(concurrency = 8) {
+    this.concurrency = concurrency;
+    this.active = 0;
     this.queue = [];
-    this.processing = false;
+    this.activeJids = new Set();
   }
 
-  enqueue(task) {
+  enqueue(task, jid = null) {
     return new Promise((resolve, reject) => {
-      this.queue.push({ task, resolve, reject });
+      this.queue.push({ task, jid, resolve, reject });
       this.processNext();
     });
   }
 
-  async processNext() {
-    if (this.processing || this.queue.length === 0) return;
-    this.processing = true;
+  processNext() {
+    while (this.active < this.concurrency && this.queue.length > 0) {
+      const idx = this.queue.findIndex((item) => !item.jid || !this.activeJids.has(item.jid));
+      if (idx === -1) break;
 
-    const { task, resolve, reject } = this.queue.shift();
-    try {
-      const result = await task();
-      resolve(result);
-    } catch (err) {
-      reject(err);
-    } finally {
-      setImmediate(() => {
-        this.processing = false;
-        this.processNext();
-      });
+      const [item] = this.queue.splice(idx, 1);
+      this.active++;
+      if (item.jid) this.activeJids.add(item.jid);
+
+      Promise.resolve()
+        .then(() => item.task())
+        .then(item.resolve, item.reject)
+        .finally(() => {
+          this.active--;
+          if (item.jid) this.activeJids.delete(item.jid);
+          this.processNext();
+        });
     }
   }
 
   getPendingCount() {
-    return this.queue.length;
+    return this.queue.length + this.active;
   }
 }
 
@@ -490,22 +494,12 @@ class WhatsAppService {
       }
 
       try {
-        let targetJid = jid;
-        try {
-          const results = await this.sock.onWhatsApp(cleanNumber);
-          if (results && results.length > 0 && results[0]?.exists) {
-            targetJid = results[0].jid;
-          }
-        } catch (err) {
-          logger.warn(`[WhatsApp] onWhatsApp check fallback for ${cleanNumber}: ${err.message}`);
-        }
-
-        const result = await this.sock.sendMessage(targetJid, { text: cleanText });
-        logger.info(`[WhatsApp] Message sent to ${cleanNumber} (${targetJid}, ID: ${result?.key?.id})`);
+        const result = await this.sock.sendMessage(jid, { text: cleanText });
+        logger.info(`[WhatsApp] Message sent to ${cleanNumber} (${jid}, ID: ${result?.key?.id})`);
         return {
           success: true,
           messageId: result?.key?.id,
-          jid: targetJid,
+          jid,
         };
       } catch (err) {
         logger.error(
@@ -513,7 +507,7 @@ class WhatsAppService {
         );
         throw err;
       }
-    });
+    }, jid);
   }
 
   getStatus() {

@@ -804,22 +804,25 @@ class PartnerOrderService {
   }
 
   async _processNotificationQueue(items) {
-    logger.info(`[PartnerOrder] Starting WhatsApp payment notification queue (${items.length} items)...`);
+    logger.info(`[PartnerOrder] Starting instant WhatsApp payment notification dispatch (${items.length} items)...`);
     const io = getIO();
 
     let sentCount = 0;
     let failedCount = 0;
+    let completedCount = 0;
+    let cursor = 0;
+    const concurrency = Math.min(8, items.length);
 
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
+    const runWorker = async () => {
+      while (cursor < items.length) {
+        const index = cursor++;
+        const item = items[index];
 
-      try {
-        // Emit progress before sending
         if (io) {
           io.to('admins').emit('partner-order:notification-progress', {
             type: 'in_progress',
             total: items.length,
-            current: i + 1,
+            current: index + 1,
             sent: sentCount,
             failed: failedCount,
             item: {
@@ -831,26 +834,45 @@ class PartnerOrderService {
           });
         }
 
-        // Send via WhatsApp service
-        await whatsappService.sendTextMessage(item.mobileNumber, item.message);
+        try {
+          await whatsappService.sendTextMessage(item.mobileNumber, item.message);
 
-        // Update database notification tracking
-        await PartnerOrder.findByIdAndUpdate(item.orderId, {
-          $inc: { notificationCount: 1 },
-          lastNotificationAt: new Date(),
-        });
+          await PartnerOrder.findByIdAndUpdate(item.orderId, {
+            $inc: { notificationCount: 1 },
+            lastNotificationAt: new Date(),
+          });
 
-        sentCount++;
-        logger.info(
-          `[PartnerOrder] Sent notification ${i + 1}/${items.length} to ${item.partnerName} (${item.mobileNumber})`
-        );
-      } catch (err) {
-        failedCount++;
-        logger.error(
-          `[PartnerOrder] Failed notification to ${item.partnerName} (${item.mobileNumber}): ${err.message}`
-        );
+          sentCount++;
+          logger.info(
+            `[PartnerOrder] Sent notification ${index + 1}/${items.length} to ${item.partnerName} (${item.mobileNumber})`
+          );
+        } catch (err) {
+          failedCount++;
+          logger.error(
+            `[PartnerOrder] Failed notification to ${item.partnerName} (${item.mobileNumber}): ${err.message}`
+          );
+        } finally {
+          completedCount++;
+          if (io && completedCount < items.length) {
+            io.to('admins').emit('partner-order:notification-progress', {
+              type: 'in_progress',
+              total: items.length,
+              current: completedCount,
+              sent: sentCount,
+              failed: failedCount,
+              item: {
+                orderId: item.orderIdStr,
+                partnerName: item.partnerName,
+                dueAmount: item.dueAmount,
+                mobile: item.mobileNumber,
+              },
+            });
+          }
+        }
       }
-    }
+    };
+
+    await Promise.all(Array.from({ length: concurrency }, () => runWorker()));
 
     // Final complete event
     logger.info(
