@@ -28,6 +28,15 @@ export const createUserValidator = [
     .optional()
     .trim()
     .isLength({ max: 200 }),
+  body('commissionType')
+    .optional()
+    .isIn(['PERCENTAGE', 'FLAT'])
+    .withMessage('Commission type must be PERCENTAGE or FLAT'),
+  body('flatDiscountRate')
+    .optional()
+    .isFloat({ min: 0, max: 1 })
+    .withMessage('Flat discount rate must be between 0 and 1')
+    .toFloat(),
   body('commissionRate')
     .optional()
     .isFloat({ min: 0, max: 1 })
@@ -47,6 +56,15 @@ export const updateUserValidator = [
     .optional()
     .trim()
     .isLength({ max: 200 }),
+  body('commissionType')
+    .optional()
+    .isIn(['PERCENTAGE', 'FLAT'])
+    .withMessage('Commission type must be PERCENTAGE or FLAT'),
+  body('flatDiscountRate')
+    .optional()
+    .isFloat({ min: 0, max: 1 })
+    .withMessage('Flat discount rate must be between 0 and 1')
+    .toFloat(),
   body('commissionRate')
     .optional()
     .isFloat({ min: 0, max: 1 })

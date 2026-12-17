@@ -28,7 +28,19 @@ export const userService = {
     const user = await userRepository.findById(targetId);
     if (!user) throw new NotFoundError('User not found');
 
-    const allowed = ['name', 'businessName', 'commissionRate', 'isActive', 'permissions', 'address', 'gstNumber', 'panNumber', 'apiAccessEnabled' ];
+    const allowed = [
+      'name',
+      'businessName',
+      'commissionType',
+      'flatDiscountRate',
+      'commissionRate',
+      'isActive',
+      'permissions',
+      'address',
+      'gstNumber',
+      'panNumber',
+      'apiAccessEnabled',
+    ];
     const sanitized = {};
     for (const key of allowed) {
       if (updateData[key] !== undefined) sanitized[key] = updateData[key];
@@ -126,21 +138,55 @@ export const userService = {
   }).catch(() => {});
 },
 
-  async updateCommission(targetId, commissionRate, performedBy) {
+  async updateCommission(targetId, payload, performedBy) {
     const user = await userRepository.findById(targetId);
     if (!user) throw new NotFoundError('User not found');
-    const rate = parseFloat(commissionRate);
-    if (isNaN(rate) || rate < 0 || rate > 1) {
-      throw new Error('Commission rate must be between 0 and 1 (e.g. 0.02 = 2%)');
+
+    const updates = {};
+    const params = typeof payload === 'object' && payload !== null
+      ? payload
+      : { commissionRate: payload };
+
+    if (params.commissionType !== undefined) {
+      if (!['PERCENTAGE', 'FLAT'].includes(params.commissionType)) {
+        throw new Error('Commission type must be PERCENTAGE or FLAT');
+      }
+      updates.commissionType = params.commissionType;
     }
-    const updated = await userRepository.updateById(targetId, { $set: { commissionRate: rate } });
+
+    if (params.commissionRate !== undefined) {
+      const rate = parseFloat(params.commissionRate);
+      if (isNaN(rate) || rate < 0 || rate > 1) {
+        throw new Error('Commission rate must be between 0 and 1 (e.g. 0.02 = 2%)');
+      }
+      updates.commissionRate = rate;
+    }
+
+    if (params.flatDiscountRate !== undefined) {
+      const flatRate = parseFloat(params.flatDiscountRate);
+      if (isNaN(flatRate) || flatRate < 0 || flatRate > 1) {
+        throw new Error('Flat discount rate must be between 0 and 1 (e.g. 0.02 = 2%)');
+      }
+      updates.flatDiscountRate = flatRate;
+    }
+
+    if (Object.keys(updates).length === 0) {
+      throw new Error('No commission settings provided to update');
+    }
+
+    const updated = await userRepository.updateById(targetId, { $set: updates });
+    const mode = updated.commissionType || 'PERCENTAGE';
+    const activeRate = mode === 'FLAT'
+      ? (updated.flatDiscountRate ?? 0)
+      : (updated.commissionRate ?? 0);
+
     auditLogRepository.create({
       performedBy,
       targetUser: targetId,
       action: AUDIT_ACTION.USER_UPDATED,
       severity: AUDIT_SEVERITY.LOW,
       module: 'user',
-      description: `Commission rate updated to ${(rate * 100).toFixed(2)}% for ${user.email}`,
+      description: `Commission settings updated to ${mode} (${(activeRate * 100).toFixed(2)}%) for ${user.email}`,
     }).catch(() => {});
     return updated;
   },

@@ -30,7 +30,17 @@ const issueTokenPair = (user) => ({
 
 export const authService = {
   async register(data, createdBy = null) {
-    const { name, email, phone, password, role = ROLES.RETAILER, businessName, commissionRate } = data;
+    const {
+      name,
+      email,
+      phone,
+      password,
+      role = ROLES.RETAILER,
+      businessName,
+      commissionRate,
+      commissionType,
+      flatDiscountRate,
+    } = data;
 
     const [emailExists, phoneExists] = await Promise.all([
       userRepository.findByEmail(email),
@@ -51,6 +61,8 @@ export const authService = {
         password,
         role,
         businessName: businessName || '',
+        commissionType: commissionType === 'FLAT' ? 'FLAT' : 'PERCENTAGE',
+        flatDiscountRate: flatDiscountRate ?? 0,
         commissionRate: commissionRate ?? 0,
         createdBy,
         parentId: createdBy,
@@ -185,6 +197,8 @@ export const authService = {
       role: user.role,
       wallet: user.wallet,
       businessName: user.businessName || '',
+      commissionType: user.commissionType || 'PERCENTAGE',
+      flatDiscountRate: user.flatDiscountRate ?? 0,
       commissionRate: user.commissionRate ?? 0, 
       lastLoginAt: user.lastLoginAt,
       apiAccessEnabled: user.apiAccessEnabled || false,

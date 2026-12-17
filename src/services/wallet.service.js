@@ -15,12 +15,18 @@ import { walletLogger } from '../config/logger.js';
 
 export const walletService = {
   async getWallet(userId) {
-    const wallet = await walletRepository.findByUserId(userId);
+    const [wallet, commission, user] = await Promise.all([
+      walletRepository.findByUserId(userId),
+      this.getMyCommission(userId),
+      userRepository.model.findById(userId).select('commissionType flatDiscountRate commissionRate').lean(),
+    ]);
     if (!wallet) throw new NotFoundError('Wallet not found');
-    const commission = await this.getMyCommission(userId);
     const walletObj = wallet.toObject ? wallet.toObject() : { ...wallet };
     walletObj.commission = commission;
     walletObj.totalCommission = commission.totalCommission;
+    walletObj.commissionType = user?.commissionType || 'PERCENTAGE';
+    walletObj.flatDiscountRate = user?.flatDiscountRate ?? 0;
+    walletObj.commissionRate = user?.commissionRate ?? 0;
     return walletObj;
   },
 
@@ -31,40 +37,101 @@ export const walletService = {
     const wallet = await walletRepository.findByUserId(targetUserId);
     if (!wallet) throw new NotFoundError('Wallet not found');
 
-    assertWalletCanCredit(wallet, amount);
+    const baseAmount = parseFloat(Number(amount).toFixed(2));
+    const isFlatMode = targetUser.commissionType === 'FLAT';
+    const flatRate = isFlatMode ? Number(targetUser.flatDiscountRate || 0) : 0;
+    const flatDiscountAmount =
+      isFlatMode && flatRate > 0 ? parseFloat((baseAmount * flatRate).toFixed(2)) : 0;
+    const totalCreditAmount = parseFloat((baseAmount + flatDiscountAmount).toFixed(2));
+
+    assertWalletCanCredit(wallet, totalCreditAmount);
 
     const session = await mongoose.startSession();
     session.startTransaction();
 
     try {
-      const updatedWallet = await walletRepository.creditBalance(wallet._id, amount, session);
+      const updatedWallet = await walletRepository.creditBalance(
+        wallet._id,
+        totalCreditAmount,
+        session,
+      );
+      const finalBalance = updatedWallet.balance;
+      const balanceBeforeBase = parseFloat((finalBalance - totalCreditAmount).toFixed(2));
+      const balanceAfterBase = parseFloat((balanceBeforeBase + baseAmount).toFixed(2));
       const txnId = generateWalletTxnId();
 
-      const txn = await walletTransactionRepository.create({
-        wallet: wallet._id,
-        user: targetUserId,
-        txnId,
-        type: WALLET_TRANSACTION_TYPE.CREDIT,
-        amount,
-        balanceBefore: wallet.balance,
-        balanceAfter: updatedWallet.balance,
-        description,
-        remarks,
-        referenceType: 'MANUAL',
-        performedBy,
-      });
+      const txnDocs = [
+        {
+          wallet: wallet._id,
+          user: targetUserId,
+          txnId,
+          type: WALLET_TRANSACTION_TYPE.CREDIT,
+          amount: baseAmount,
+          balanceBefore: balanceBeforeBase,
+          balanceAfter: balanceAfterBase,
+          description,
+          remarks,
+          referenceType: 'MANUAL',
+          performedBy,
+          metadata: flatDiscountAmount > 0
+            ? {
+                flatDiscountApplied: true,
+                flatDiscountRate: flatRate,
+                flatDiscountAmount,
+                totalCredited: totalCreditAmount,
+              }
+            : {},
+        },
+      ];
+
+      if (flatDiscountAmount > 0) {
+        txnDocs.push({
+          wallet: wallet._id,
+          user: targetUserId,
+          txnId: generateWalletTxnId(),
+          type: WALLET_TRANSACTION_TYPE.COMMISSION,
+          amount: flatDiscountAmount,
+          balanceBefore: balanceAfterBase,
+          balanceAfter: finalBalance,
+          description: `Flat discount (${(flatRate * 100).toFixed(2)}% on ₹${baseAmount.toFixed(2)})`,
+          remarks: `Auto flat discount on credit ${txnId}`,
+          referenceId: txnId,
+          referenceType: 'FLAT_DISCOUNT',
+          performedBy,
+          metadata: {
+            baseAmount,
+            flatDiscountRate: flatRate,
+            parentCreditTxnId: txnId,
+          },
+        });
+      }
+
+      const [baseTxn, discountTxn = null] = await walletTransactionRepository.model.create(
+        txnDocs,
+        { session, ordered: true },
+      );
 
       await session.commitTransaction();
+
+      const notifMsg =
+        flatDiscountAmount > 0
+          ? `₹${baseAmount.toFixed(2)} + ₹${flatDiscountAmount.toFixed(2)} flat discount (${(flatRate * 100).toFixed(2)}%) = ₹${totalCreditAmount.toFixed(2)} credited to your wallet. New balance: ₹${finalBalance.toFixed(2)}`
+          : `₹${baseAmount.toFixed(2)} has been credited to your wallet. New balance: ₹${finalBalance.toFixed(2)}`;
 
       notificationRepository.create({
         user: targetUserId,
         title: 'Wallet Credited',
-        message: `₹${amount.toFixed(2)} has been credited to your wallet. New balance: ₹${updatedWallet.balance.toFixed(2)}`,
+        message: notifMsg,
         type: NOTIFICATION_TYPE.SUCCESS,
         event: NOTIFICATION_EVENT.WALLET_CREDITED,
         referenceId: txnId,
         referenceType: 'WalletTransaction',
       }).catch(() => {});
+
+      const auditDesc =
+        flatDiscountAmount > 0
+          ? `Wallet credited ₹${baseAmount.toFixed(2)} + ₹${flatDiscountAmount.toFixed(2)} flat discount (${(flatRate * 100).toFixed(2)}%) = ₹${totalCreditAmount.toFixed(2)} by admin`
+          : `Wallet credited ₹${baseAmount} by admin`;
 
       auditLogRepository.create({
         performedBy,
@@ -72,12 +139,26 @@ export const walletService = {
         action: AUDIT_ACTION.WALLET_CREDITED,
         severity: AUDIT_SEVERITY.MEDIUM,
         module: 'wallet',
-        description: `Wallet credited ₹${amount} by admin`,
+        description: auditDesc,
         referenceId: txnId,
       }).catch(() => {});
 
-      walletLogger.info('Wallet credited', { userId: targetUserId, amount, txnId });
-      return { wallet: updatedWallet, transaction: txn };
+      walletLogger.info('Wallet credited', {
+        userId: targetUserId,
+        baseAmount,
+        flatDiscountAmount,
+        totalCreditAmount,
+        txnId,
+      });
+      return {
+        wallet: updatedWallet,
+        transaction: baseTxn,
+        discountTransaction: discountTxn,
+        baseAmount,
+        flatDiscountAmount,
+        flatDiscountRate: flatRate,
+        totalCredited: totalCreditAmount,
+      };
     } catch (err) {
       await session.abortTransaction();
       throw err;

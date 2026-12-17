@@ -44,6 +44,8 @@ export const authenticateApiKey = asyncHandler(async (req, res, next) => {
     role: user.role,
     permissions: apiKey.permissions.length > 0 ? apiKey.permissions : (user.permissions || []),
     wallet: user.wallet,
+    commissionType: user.commissionType || 'PERCENTAGE',
+    flatDiscountRate: user.flatDiscountRate ?? 0,
     commissionRate: user.commissionRate ?? 0,
     operatorCommissions: user.operatorCommissions || [],
     apiKeyId: apiKey._id,

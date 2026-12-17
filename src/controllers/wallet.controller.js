@@ -28,8 +28,12 @@ export const walletController = {
     const result = await walletService.credit(
       req.params.userId, amount, description, remarks, req.user.id,
     );
+    const msg =
+      result.flatDiscountAmount > 0
+        ? `Wallet credited ₹${result.baseAmount.toFixed(2)} + ₹${result.flatDiscountAmount.toFixed(2)} flat discount = ₹${result.totalCredited.toFixed(2)}`
+        : `Wallet credited ₹${amount} successfully`;
     sendSuccess(res, {
-      message: `Wallet credited ₹${amount} successfully`,
+      message: msg,
       data: result,
     });
   }),

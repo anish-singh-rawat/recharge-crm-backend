@@ -65,11 +65,16 @@ export const userController = {
   }),
 
   updateCommission: asyncHandler(async (req, res) => {
-    const { commissionRate } = req.body;
-    const updated = await userService.updateCommission(req.params.id, commissionRate, req.user.id);
-    const rate = parseFloat(commissionRate);
+    const updated = await userService.updateCommission(req.params.id, req.body, req.user.id);
+    const mode = updated.commissionType || 'PERCENTAGE';
+    const activeRate = mode === 'FLAT'
+      ? (updated.flatDiscountRate ?? 0)
+      : (updated.commissionRate ?? 0);
     sendSuccess(res, {
-      message: `Commission updated to ${(rate * 100).toFixed(2)}%`,
+      message:
+        mode === 'FLAT'
+          ? `Flat discount set to ${(activeRate * 100).toFixed(2)}% (added on wallet credit)`
+          : `% wise commission updated to ${(activeRate * 100).toFixed(2)}%`,
       data: { user: updated },
     });
   }),

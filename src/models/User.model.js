@@ -200,6 +200,19 @@ const userSchema = new mongoose.Schema(
       default: null,
     },
 
+    commissionType: {
+      type: String,
+      enum: ['PERCENTAGE', 'FLAT'],
+      default: 'PERCENTAGE',
+    },
+
+    flatDiscountRate: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 1,
+    },
+
     commissionRate: {
       type: Number,
       default: 0,
