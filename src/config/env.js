@@ -93,7 +93,6 @@ const env = {
     apiToken: process.env.RKVROBO_API_TOKEN || '',
     timeoutMs: parseInt(process.env.RKVROBO_TIMEOUT_MS, 10) || 90000,
     defaultOpCode: process.env.RKVROBO_JIO_OPCODE || 'JIV',
-    loginMobile: process.env.RKVROBO_LOGIN_MOBILE || '',
   },
   retry: {
     maxAttempts: parseInt(process.env.RETRY_MAX_ATTEMPTS, 10) || 3,

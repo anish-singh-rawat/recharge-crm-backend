@@ -57,7 +57,6 @@ export const rkvroboRequest = async ({
         Amount: params.Amount,
         OpCode: params.OpCode,
         UniqueId: params.UniqueId,
-        hasLoginMobile: Boolean(params.LoginMobile),
       },
     });
 

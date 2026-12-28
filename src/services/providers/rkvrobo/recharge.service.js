@@ -25,7 +25,6 @@ export const rkvroboRechargeService = {
     operatorCode = env.rkvrobo.defaultOpCode,
     txnId,
     correlationId,
-    loginMobile = '',
     baseUrl = env.rkvrobo.baseUrl,
     apiToken = env.rkvrobo.apiToken,
     timeoutMs = env.rkvrobo.timeoutMs,
@@ -46,11 +45,6 @@ export const rkvroboRechargeService = {
       OpCode: cleanOpCode,
       UniqueId: sanitizeUniqueId(txnId),
     };
-
-    const cleanLoginMobile = String(loginMobile || '').replace(/[^0-9]/g, '');
-    if (cleanLoginMobile.length === 10) {
-      params.LoginMobile = cleanLoginMobile;
-    }
 
     const raw = await rkvroboRequest({
       endpoint: '/api/Recharge',

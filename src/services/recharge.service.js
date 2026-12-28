@@ -187,7 +187,6 @@ async function callProviderWithFallback({
           operatorCode: rkvroboOperatorCode,
           txnId: rkvUniqueId || txnId,
           correlationId,
-          loginMobile: rkvConfig?.loginMobile || env.rkvrobo.loginMobile,
           baseUrl: rkvConfig?.baseUrl || env.rkvrobo.baseUrl,
           apiToken: token,
         });

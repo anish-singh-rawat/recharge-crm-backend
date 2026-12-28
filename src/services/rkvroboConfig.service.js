@@ -114,7 +114,6 @@ export const rkvroboConfigService = {
           ? val.operatorCodes
           : DEFAULT_OPERATOR_CODES,
       fallbackOnFail: val.fallbackOnFail !== undefined ? Boolean(val.fallbackOnFail) : true,
-      loginMobile: val.loginMobile ?? env.rkvrobo.loginMobile ?? '',
       encryptedApiToken: val.encryptedApiToken || '',
     };
   },
@@ -130,7 +129,6 @@ export const rkvroboConfigService = {
       jioAmounts: raw.jioAmounts,
       operatorCodes: raw.operatorCodes,
       fallbackOnFail: raw.fallbackOnFail,
-      loginMobile: raw.loginMobile,
       apiToken,
       tokenSource: dbToken ? 'database' : (env.rkvrobo.apiToken ? 'env' : 'none'),
     };
@@ -145,7 +143,6 @@ export const rkvroboConfigService = {
       jioAmounts: cfg.jioAmounts,
       operatorCodes: cfg.operatorCodes,
       fallbackOnFail: cfg.fallbackOnFail,
-      loginMobile: cfg.loginMobile,
       hasApiToken: Boolean(cfg.apiToken),
       maskedToken: maskToken(cfg.apiToken),
       tokenSource: cfg.tokenSource,
@@ -179,15 +176,6 @@ export const rkvroboConfigService = {
     const fallbackOnFail =
       payload.fallbackOnFail !== undefined ? Boolean(payload.fallbackOnFail) : existing.fallbackOnFail;
 
-    let loginMobile = existing.loginMobile || '';
-    if (payload.loginMobile !== undefined) {
-      const cleanMob = String(payload.loginMobile || '').trim();
-      if (cleanMob && !/^\d{10}$/.test(cleanMob)) {
-        throw new ValidationError('LoginMobile must be empty or a 10-digit mobile number');
-      }
-      loginMobile = cleanMob;
-    }
-
     let encryptedApiToken = existing.encryptedApiToken || '';
     if (payload.clearApiToken === true) {
       encryptedApiToken = '';
@@ -211,7 +199,6 @@ export const rkvroboConfigService = {
       jioAmounts,
       operatorCodes,
       fallbackOnFail,
-      loginMobile,
       encryptedApiToken,
     };
 
@@ -248,7 +235,6 @@ export const rkvroboConfigService = {
       jioAmounts: sanitized.jioAmounts,
       operatorCodes: sanitized.operatorCodes,
       fallbackOnFail: sanitized.fallbackOnFail,
-      loginMobile: sanitized.loginMobile || '(auto)',
       hasApiToken: sanitized.hasApiToken,
       tokenSource: sanitized.tokenSource,
     });

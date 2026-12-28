@@ -28,7 +28,7 @@ export const rechargeController = {
               operatorRef:    failedTxn.operatorRef     || null,
               mobileNumber:   failedTxn.mobileNumber    || req.body?.mobileNumber || '',
               amount:         failedTxn.amount          || req.body?.amount || 0,
-              status:         'FAILED',
+              status:         failedTxn.status          || 'FAILED',
               operator:       failedTxn.operator        || null,
               circle:         failedTxn.circle          || null,
               providerMessage: err.message              || 'Recharge failed',

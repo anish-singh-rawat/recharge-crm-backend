@@ -129,18 +129,31 @@ const processWebhookPayload = async (webhookLog, normalised) => {
     operatorRef: operatorRef || txn.operatorRef,
   });
 
-  // If incoming webhook says FAILED, only refund if not already refunded
+  // If incoming webhook says FAILED, atomically claim refund to prevent double-refund race
   if (
     internalStatus === TRANSACTION_STATUS.FAILED &&
     txn.status !== TRANSACTION_STATUS.FAILED &&
     !(txn.refundAmount > 0)
   ) {
-    const wallet = await walletRepository.findByUserId(txn.user.toString());
-    if (wallet) {
-      await walletService.refundFromRecharge(wallet._id, txn.amount, txn.txnId, txn.user);
-      await rechargeTransactionRepository.updateStatus(txn.txnId, TRANSACTION_STATUS.FAILED, {
-        refundAmount: txn.amount,
-      });
+    const claimedForRefund = await rechargeTransactionRepository.model.findOneAndUpdate(
+      {
+        txnId: txn.txnId,
+        $or: [{ refundAmount: { $exists: false } }, { refundAmount: null }, { refundAmount: { $lte: 0 } }],
+      },
+      { $set: { refundAmount: txn.amount } },
+      { new: true },
+    );
+
+    if (claimedForRefund) {
+      const wallet = await walletRepository.findByUserId(txn.user.toString());
+      if (wallet) {
+        await walletService.refundFromRecharge(wallet._id, txn.amount, txn.txnId, txn.user);
+      } else {
+        await rechargeTransactionRepository.updateOne(
+          { txnId: txn.txnId },
+          { $set: { refundAmount: 0 } },
+        );
+      }
     }
   }
 

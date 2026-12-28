@@ -56,7 +56,6 @@ const processRetryBatch = async () => {
             operatorCode: rkvConfig.opCode || operator?.rkvroboProviderCode || 'JIV',
             txnId: `${txn.txnId}_R${(txn.retryCount || 0) + 1}`,
             correlationId: txn.correlationId,
-            loginMobile: rkvConfig.loginMobile,
             baseUrl: rkvConfig.baseUrl,
             apiToken: rkvConfig.apiToken,
           });
