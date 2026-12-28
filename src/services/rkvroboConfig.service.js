@@ -240,7 +240,20 @@ export const rkvroboConfigService = {
       description: `RkvRobo MyJio routing updated (enabled=${enabled}, opCode=${opCode}, amounts=[${jioAmounts.join(',')}], operators=[${operatorCodes.join(',')}], fallback=${fallbackOnFail})`,
     }).catch(() => {});
 
-    return this.getSanitizedConfig();
+    const sanitized = await this.getSanitizedConfig();
+    console.log('[RkvRoboConfig] Saved settings:', {
+      enabled: sanitized.enabled,
+      baseUrl: sanitized.baseUrl,
+      opCode: sanitized.opCode,
+      jioAmounts: sanitized.jioAmounts,
+      operatorCodes: sanitized.operatorCodes,
+      fallbackOnFail: sanitized.fallbackOnFail,
+      loginMobile: sanitized.loginMobile || '(auto)',
+      hasApiToken: sanitized.hasApiToken,
+      tokenSource: sanitized.tokenSource,
+    });
+
+    return sanitized;
   },
 
   matchesDynamicRouting(config, operatorCode, amount) {

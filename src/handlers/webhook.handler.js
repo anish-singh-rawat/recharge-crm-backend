@@ -245,10 +245,19 @@ const handleRkvRoboWebhook = async (req, res) => {
   const payload = { ...req.query, ...req.body };
   const ipAddress = req.ip || '';
 
+  console.log('\n==============================================');
+  console.log('RKVROBO WEBHOOK RECEIVED');
+  console.log('==============================================');
+  console.log('Method  :', req.method);
+  console.log('IP      :', ipAddress);
+  console.log('Payload :', JSON.stringify(payload, null, 2));
+
   webhookLogger.info('RkvRobo webhook received', { ipAddress, payload });
 
   const { isDuplicate } = await rkvroboProvider.checkWebhookDuplicate(payload);
   if (isDuplicate) {
+    console.log('Result  : Duplicate webhook acknowledged');
+    console.log('==============================================\n');
     return res.status(200).json({ success: true, message: 'Duplicate webhook acknowledged' });
   }
 
@@ -266,7 +275,10 @@ const handleRkvRoboWebhook = async (req, res) => {
   res.status(200).json({ success: true, message: 'Webhook received' });
 
   const normalised = rkvroboProvider.normaliseWebhook(payload);
+  console.log('Mapped  :', normalised);
+  console.log('==============================================\n');
   processWebhookPayload(webhookLog, normalised).catch((err) => {
+    console.error('[RkvRoboWebhook] Async processing failed:', err.message);
     webhookLogger.error('RkvRobo async webhook processing failed', { error: err.message });
     webhookLogRepository.markProcessed(webhookLog._id, err.message).catch(() => {});
   });

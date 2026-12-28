@@ -34,8 +34,20 @@ export const rkvroboRequest = async ({
   }
 
   const cleanToken = apiToken.trim();
+  const maskedToken =
+    cleanToken.length > 10
+      ? `${cleanToken.slice(0, 6)}...${cleanToken.slice(-4)}`
+      : '••••••••';
 
   try {
+    console.log('\n==============================================');
+    console.log('RKVROBO REQUEST');
+    console.log('==============================================');
+    console.log('Base URL :', safeBaseUrl);
+    console.log('Endpoint :', endpoint);
+    console.log('Token    :', maskedToken);
+    console.log('Params   :', params);
+
     providerLogger.info('RkvRobo request', {
       endpoint,
       baseUrl: safeBaseUrl,
@@ -60,6 +72,11 @@ export const rkvroboRequest = async ({
 
     const raw = response.data;
 
+    console.log('Status   :', response.status);
+    console.log('Duration :', `${Date.now() - startTime}ms`);
+    console.log('Response :', JSON.stringify(raw, null, 2).slice(0, 1500));
+    console.log('==============================================\n');
+
     providerLogger.info('RkvRobo response', {
       endpoint,
       statusCode: response.status,
@@ -82,6 +99,11 @@ export const rkvroboRequest = async ({
       statusCode !== null &&
       statusCode < 500
     ) {
+      console.log('Status   :', statusCode);
+      console.log('Duration :', `${Date.now() - startTime}ms`);
+      console.log('Response :', JSON.stringify(rawResponse, null, 2).slice(0, 1500));
+      console.log('==============================================\n');
+
       providerLogger.warn('RkvRobo rejected request with structured response', {
         endpoint,
         statusCode,
@@ -99,6 +121,11 @@ export const rkvroboRequest = async ({
       (typeof rawResponse?.error === 'string' ? rawResponse.error : null) ||
       err.message ||
       'RkvRobo request failed';
+
+    console.log('Status   :', statusCode);
+    console.log('Error    :', errorMessage);
+    if (rawResponse) console.log('Response :', JSON.stringify(rawResponse, null, 2).slice(0, 1000));
+    console.log('==============================================\n');
 
     providerLogger.error('RkvRobo request failed', {
       endpoint,

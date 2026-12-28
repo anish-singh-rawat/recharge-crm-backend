@@ -113,6 +113,18 @@ async function callProviderWithFallback({
     ];
   }
 
+  console.log('[RechargeRouting]', {
+    txnId,
+    mobileNumber,
+    operatorCode: operator.code,
+    amount,
+    rkvEnabled: Boolean(rkvConfig?.enabled),
+    rkvConfiguredPlans: rkvConfig?.jioAmounts || [],
+    isRkvRoboPlanMatch,
+    fallbackOnFail: rkvConfig?.fallbackOnFail ?? null,
+    priority,
+  });
+
   const realroboCodesMap = await getRealroboOperatorCodes();
 
   const mroboticsOperatorCode =

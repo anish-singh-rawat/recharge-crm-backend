@@ -78,12 +78,15 @@ export const rkvroboMapperService = {
     const rawStatus = payload.status ?? payload.Status;
     const internalStatus = resolveStatus(rawStatus, TRANSACTION_STATUS.PENDING);
 
-    const internalTxnId =
+    const rawInternalId =
       payload.transid?.toString() ||
       payload.UniqueId?.toString() ||
+      payload.uniqueId?.toString() ||
       payload.unique_id?.toString() ||
       payload.req_id?.toString() ||
+      payload.order_id?.toString() ||
       null;
+    const internalTxnId = rawInternalId ? rawInternalId.replace(/_R\d+$/, '') : null;
 
     const providerTxnId =
       payload.rkv_transaction_id?.toString() ||
