@@ -24,4 +24,16 @@ router.get('/circles', authorizePermissions(PERMISSIONS.PROVIDER_READ), provider
 
 router.get('/plans', authorizePermissions(PERMISSIONS.PROVIDER_READ), providerController.getProviderPlans);
 
+router.get(
+  '/rkvrobo/config',
+  authorizeRoles(ROLES.SUPER_ADMIN),
+  providerController.getRkvroboConfig,
+);
+
+router.put(
+  '/rkvrobo/config',
+  authorizeRoles(ROLES.SUPER_ADMIN),
+  providerController.updateRkvroboConfig,
+);
+
 export default router;

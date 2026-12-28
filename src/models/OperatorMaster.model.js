@@ -26,14 +26,19 @@ const operatorSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    rkvroboProviderCode: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     primaryProvider: {
       type: String,
-      enum: ['mrobotics', 'realrobo', null],
+      enum: ['mrobotics', 'realrobo', 'rkvrobo', null],
       default: null, // null = inherit from global setting
     },
     secondaryProvider: {
       type: String,
-      enum: ['mrobotics', 'realrobo', null],
+      enum: ['mrobotics', 'realrobo', 'rkvrobo', null],
       default: null, // null = inherit from global setting
     },
     type: {

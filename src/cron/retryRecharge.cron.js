@@ -3,6 +3,8 @@ import { rechargeTransactionRepository } from '../repositories/recharge.reposito
 import { walletRepository } from '../repositories/wallet.repository.js';
 import { walletService } from '../services/wallet.service.js';
 import { mroboticsProvider } from '../services/providers/mrobotics/index.js';
+import { rkvroboProvider } from '../services/providers/rkvrobo/index.js';
+import { rkvroboConfigService } from '../services/rkvroboConfig.service.js';
 import { operatorRepository } from '../repositories/operator.repository.js';
 import { calcNextRetryAt } from '../helpers/recharge.helper.js';
 import { assertWalletCanDebit } from '../helpers/wallet.helper.js';
@@ -43,14 +45,32 @@ const processRetryBatch = async () => {
         await walletService.debitForRecharge(wallet._id, txn.amount, txn.txnId, txn.user);
 
         const operator = await operatorRepository.findById(txn.operator);
-        const providerResult = await mroboticsProvider.recharge({
-          mobileNumber: txn.mobileNumber,
-          amount: txn.amount,
-          operatorCode: operator?.providerCode || operator?.code || '',
-          txnId: txn.txnId,
-          correlationId: txn.correlationId,
-          type: txn.type,
-        });
+        let providerResult;
+        let usedProvider = txn.usedProvider || 'mrobotics';
+
+        if (usedProvider === 'rkvrobo') {
+          const rkvConfig = await rkvroboConfigService.getDecryptedConfig();
+          providerResult = await rkvroboProvider.recharge({
+            mobileNumber: txn.mobileNumber,
+            amount: txn.amount,
+            operatorCode: rkvConfig.opCode || operator?.rkvroboProviderCode || 'JIV',
+            txnId: `${txn.txnId}_R${(txn.retryCount || 0) + 1}`,
+            correlationId: txn.correlationId,
+            loginMobile: rkvConfig.loginMobile,
+            baseUrl: rkvConfig.baseUrl,
+            apiToken: rkvConfig.apiToken,
+          });
+        } else {
+          usedProvider = 'mrobotics';
+          providerResult = await mroboticsProvider.recharge({
+            mobileNumber: txn.mobileNumber,
+            amount: txn.amount,
+            operatorCode: operator?.providerCode || operator?.code || '',
+            txnId: txn.txnId,
+            correlationId: txn.correlationId,
+            type: txn.type,
+          });
+        }
 
         const isLastAttempt = txn.retryCount + 1 >= txn.maxRetries;
 
@@ -62,12 +82,14 @@ const processRetryBatch = async () => {
               providerTxnId: providerResult.providerTxnId,
               providerStatus: providerResult.providerStatus,
               providerMessage: providerResult.message,
+              usedProvider,
               isRetryable: false,
               lastRetryAt: new Date(),
               commission:
                 providerResult.status === TRANSACTION_STATUS.SUCCESS
                   ? parseFloat(((txn.amount || 0) * (txn.commissionRate || 0)).toFixed(2))
                   : 0,
+              ...(providerResult.status === TRANSACTION_STATUS.SUCCESS && { refundAmount: 0 }),
             },
             $inc: { retryCount: 1 },
           },
@@ -75,6 +97,10 @@ const processRetryBatch = async () => {
 
         if (providerResult.status === TRANSACTION_STATUS.FAILED) {
           await walletService.refundFromRecharge(wallet._id, txn.amount, txn.txnId, txn.user);
+          await rechargeTransactionRepository.updateOne(
+            { txnId: txn.txnId },
+            { $set: { refundAmount: txn.amount } },
+          );
           if (isLastAttempt) {
             await rechargeTransactionRepository.moveToDeadLetter(txn.txnId);
           }

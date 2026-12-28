@@ -88,6 +88,13 @@ const env = {
     timeoutMs: parseInt(process.env.REALROBO_TIMEOUT_MS, 10) || 90000,
     defaultStateId: process.env.REALROBO_DEFAULT_STATE_ID || '22',
   },
+  rkvrobo: {
+    baseUrl: process.env.RKVROBO_BASE_URL || 'https://robo.rkvrobo.in',
+    apiToken: process.env.RKVROBO_API_TOKEN || '',
+    timeoutMs: parseInt(process.env.RKVROBO_TIMEOUT_MS, 10) || 90000,
+    defaultOpCode: process.env.RKVROBO_JIO_OPCODE || 'JIV',
+    loginMobile: process.env.RKVROBO_LOGIN_MOBILE || '',
+  },
   retry: {
     maxAttempts: parseInt(process.env.RETRY_MAX_ATTEMPTS, 10) || 3,
     initialDelayMs: parseInt(process.env.RETRY_INITIAL_DELAY_MS, 10) || 1000,

@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { Router } from 'express';
 import { mroboticsProvider } from '../services/providers/mrobotics/index.js';
 import { realroboProvider } from '../services/providers/realrobo/index.js';
+import { rkvroboProvider } from '../services/providers/rkvrobo/index.js';
 import { rechargeTransactionRepository } from '../repositories/recharge.repository.js';
 import { walletRepository, walletTransactionRepository } from '../repositories/wallet.repository.js';
 import { walletService } from '../services/wallet.service.js';
@@ -238,5 +239,40 @@ const handleRealRoboWebhook = async (req, res) => {
 
 router.get('/realrobo', handleRealRoboWebhook);
 router.post('/realrobo', handleRealRoboWebhook);
+
+// ── RkvRobo Webhook (GET and POST supported) ───────────────────────────────────
+const handleRkvRoboWebhook = async (req, res) => {
+  const payload = { ...req.query, ...req.body };
+  const ipAddress = req.ip || '';
+
+  webhookLogger.info('RkvRobo webhook received', { ipAddress, payload });
+
+  const { isDuplicate } = await rkvroboProvider.checkWebhookDuplicate(payload);
+  if (isDuplicate) {
+    return res.status(200).json({ success: true, message: 'Duplicate webhook acknowledged' });
+  }
+
+  const webhookLog = await rkvroboProvider.logWebhook({
+    provider: 'RKVROBO',
+    payload,
+    headers: {
+      'content-type': req.headers['content-type'],
+      'user-agent': req.headers['user-agent'],
+    },
+    ipAddress,
+    isVerified: true,
+  });
+
+  res.status(200).json({ success: true, message: 'Webhook received' });
+
+  const normalised = rkvroboProvider.normaliseWebhook(payload);
+  processWebhookPayload(webhookLog, normalised).catch((err) => {
+    webhookLogger.error('RkvRobo async webhook processing failed', { error: err.message });
+    webhookLogRepository.markProcessed(webhookLog._id, err.message).catch(() => {});
+  });
+};
+
+router.get('/rkvrobo', handleRkvRoboWebhook);
+router.post('/rkvrobo', handleRkvRoboWebhook);
 
 export default router;

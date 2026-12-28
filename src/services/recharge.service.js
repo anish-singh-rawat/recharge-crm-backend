@@ -7,6 +7,8 @@ import { auditLogRepository } from '../repositories/log.repository.js';
 import { walletService } from './wallet.service.js';
 import { mroboticsProvider } from './providers/mrobotics/index.js';
 import { realroboProvider } from './providers/realrobo/index.js';
+import { rkvroboProvider } from './providers/rkvrobo/index.js';
+import { rkvroboConfigService } from './rkvroboConfig.service.js';
 import { generateTxnId, generateCorrelationId, generateWalletTxnId } from '../utils/id.util.js';
 import { buildListQuery } from '../helpers/query.helper.js';
 import { assertWalletCanDebit } from '../helpers/wallet.helper.js';
@@ -29,6 +31,11 @@ const REALROBO_OPERATOR_CODE_MAP = {
   AIRTEL: '1', BSNL: '2', JIO: '3', VI: '4', IDEA: '4',
 };
 
+const RKVROBO_OPERATOR_CODE_MAP = {
+  JIO: 'JIV', JIO_POST: 'JIOP', AIRTEL: 'AT', AIRTEL_POST: 'ATP',
+  BSNL: 'BS', VI: 'VI', IDEA: 'VI',
+};
+
 
 async function getProviderPriority() {
   try {
@@ -42,7 +49,7 @@ async function getProviderPriority() {
 }
 
 export async function resolveProviderNameForTxn(txn) {
-  if (txn?.usedProvider === 'realrobo' || txn?.usedProvider === 'mrobotics') {
+  if (['realrobo', 'mrobotics', 'rkvrobo'].includes(txn?.usedProvider)) {
     return txn.usedProvider;
   }
   if (txn?.operator?.primaryProvider) {
@@ -67,19 +74,43 @@ async function getRealroboOperatorCodes() {
   return REALROBO_OPERATOR_CODE_MAP;
 }
 
-async function callProviderWithFallback({ mobileNumber, amount, operator, circle, txnId, correlationId, type }) {
-  // --- Per-operator routing ---
+async function callProviderWithFallback({
+  mobileNumber,
+  amount,
+  operator,
+  circle,
+  txnId,
+  correlationId,
+  type,
+  rkvUniqueId = null,
+}) {
+  // --- Per-operator & dynamic Jio plan routing ---
   // If operator has explicit primaryProvider set, build priority from that.
   // Otherwise fall back to the global setting.
-  let priority;
+  let basePriority;
 
   if (operator.primaryProvider) {
-    priority = [operator.primaryProvider];
+    basePriority = [operator.primaryProvider];
     if (operator.secondaryProvider && operator.secondaryProvider !== operator.primaryProvider) {
-      priority.push(operator.secondaryProvider);
+      basePriority.push(operator.secondaryProvider);
     }
   } else {
-    priority = await getProviderPriority();
+    basePriority = await getProviderPriority();
+  }
+
+  const rkvConfig = await rkvroboConfigService.getDecryptedConfig().catch(() => null);
+  const isRkvRoboPlanMatch = rkvroboConfigService.matchesDynamicRouting(
+    rkvConfig,
+    operator.code,
+    amount,
+  );
+
+  let priority = basePriority;
+  if (isRkvRoboPlanMatch) {
+    priority = [
+      'rkvrobo',
+      ...(rkvConfig.fallbackOnFail ? basePriority.filter((p) => p !== 'rkvrobo') : []),
+    ];
   }
 
   const realroboCodesMap = await getRealroboOperatorCodes();
@@ -95,13 +126,30 @@ async function callProviderWithFallback({ mobileNumber, amount, operator, circle
     REALROBO_OPERATOR_CODE_MAP[operator.code?.toUpperCase()] ||
     operator.code;
 
+  const rkvroboOperatorCode = isRkvRoboPlanMatch
+    ? (rkvConfig.opCode || operator.rkvroboProviderCode || 'JIV')
+    : (
+        operator.rkvroboProviderCode ||
+        RKVROBO_OPERATOR_CODE_MAP[operator.code?.toUpperCase()] ||
+        rkvConfig?.opCode ||
+        operator.code
+      );
+
   const circleCode = circle?.providerCode || circle?.code || '';
 
   let lastError = null;
 
-  for (const providerName of priority) {
+  for (let i = 0; i < priority.length; i++) {
+    const providerName = priority[i];
+    const hasNextProvider = i < priority.length - 1;
     try {
-      rechargeLogger.info('Trying provider', { provider: providerName, txnId });
+      rechargeLogger.info('Trying provider', {
+        provider: providerName,
+        txnId,
+        amount,
+        operatorCode: operator.code,
+        isRkvRoboPlanMatch,
+      });
       await rechargeTransactionRepository.updateOne(
         { txnId },
         { $set: { usedProvider: providerName } },
@@ -109,7 +157,28 @@ async function callProviderWithFallback({ mobileNumber, amount, operator, circle
 
       let result;
 
-      if (providerName === 'realrobo') {
+      if (providerName === 'rkvrobo') {
+        const token = rkvConfig?.apiToken || env.rkvrobo.apiToken;
+        if (!token) {
+          const cfgErr = new Error('RkvRobo API token is not configured');
+          cfgErr.isRetryable = false;
+          if (!hasNextProvider) throw cfgErr;
+          rechargeLogger.warn('RkvRobo token not configured, skipping to next provider', { txnId });
+          lastError = cfgErr;
+          lastError.usedProvider = 'rkvrobo';
+          continue;
+        }
+        result = await rkvroboProvider.recharge({
+          mobileNumber,
+          amount,
+          operatorCode: rkvroboOperatorCode,
+          txnId: rkvUniqueId || txnId,
+          correlationId,
+          loginMobile: rkvConfig?.loginMobile || env.rkvrobo.loginMobile,
+          baseUrl: rkvConfig?.baseUrl || env.rkvrobo.baseUrl,
+          apiToken: token,
+        });
+      } else if (providerName === 'realrobo') {
         if (!env.realrobo.apiToken) {
           rechargeLogger.warn('RealRobo token not configured, skipping', { txnId });
           continue;
@@ -142,9 +211,13 @@ async function callProviderWithFallback({ mobileNumber, amount, operator, circle
 
       if (result.status === 'FAILED') {
         const failMsg = result.message || `${providerName} recharge failed`;
-        const isTransient = /generating txn|txn no|transaction number|try again|timeout|temporarily/i.test(failMsg);
+        const isDuplicateRkv =
+          providerName === 'rkvrobo' && result.responseCode === 'DUPLICATE_UNIQUE_ID';
+        const isTransient =
+          !isDuplicateRkv &&
+          /generating txn|txn no|transaction number|try again|timeout|temporarily/i.test(failMsg);
 
-        rechargeLogger.warn(`Provider ${providerName} returned FAILED, ${isTransient ? 'transient — will retry' : 'trying next provider'}`, {
+        rechargeLogger.warn(`Provider ${providerName} returned FAILED, ${isTransient ? 'transient — will retry' : hasNextProvider ? 'trying next provider' : 'no fallback provider'}`, {
           txnId,
           provider: providerName,
           message: failMsg,
@@ -157,7 +230,7 @@ async function callProviderWithFallback({ mobileNumber, amount, operator, circle
         lastError.providerResult = result;
         lastError.usedProvider = providerName;
 
-        if (isTransient) {
+        if (isTransient || !hasNextProvider) {
           return { result, usedProvider: providerName };
         }
 
@@ -171,6 +244,13 @@ async function callProviderWithFallback({ mobileNumber, amount, operator, circle
         : err.errorMessage || 'Provider error';
 
       // ── Timeout recovery: don't fail immediately; check what the provider says ──
+      if (err.isTimeout && providerName === 'rkvrobo') {
+        rechargeLogger.warn(`RkvRobo timed out for ${txnId} — keeping PENDING to protect wallet`, { txnId });
+        err.isPendingTimeout = true;
+        err.usedProvider = providerName;
+        throw err;
+      }
+
       if (err.isTimeout && providerName === 'realrobo') {
         rechargeLogger.warn(`RealRobo timed out for ${txnId} — checking status before failing`, { txnId });
         try {
@@ -564,6 +644,7 @@ export const rechargeService = {
         txnId,
         correlationId: txn.correlationId,
         type: txn.type,
+        rkvUniqueId: `${txnId}_R${(txn.retryCount || 0) + 1}`,
       });
 
       const updatedTxn = await rechargeTransactionRepository.updateStatus(txnId, providerResult.status, {
@@ -651,7 +732,12 @@ export const rechargeService = {
     if (!txn) throw new NotFoundError('Transaction not found');
 
     const providerName = await resolveProviderNameForTxn(txn);
-    const provider = providerName === 'realrobo' ? realroboProvider : mroboticsProvider;
+    const provider =
+      providerName === 'rkvrobo'
+        ? rkvroboProvider
+        : providerName === 'realrobo'
+          ? realroboProvider
+          : mroboticsProvider;
     const checkId = providerName === 'mrobotics'
       ? (txn.providerTxnId || txn.txnId)
       : txn.txnId;

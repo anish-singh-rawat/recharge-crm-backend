@@ -7,6 +7,7 @@ export const PROVIDER_STATUS = Object.freeze({
 export const PROVIDER_CODES = Object.freeze({
   MROBOTICS: 'MROBOTICS',
   REALROBO: 'REALROBO',
+  RKVROBO: 'RKVROBO',
 });
 
 export const MROBOTICS_STATUS = Object.freeze({

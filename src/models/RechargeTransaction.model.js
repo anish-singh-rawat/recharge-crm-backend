@@ -84,7 +84,7 @@ const rechargeTransactionSchema = new mongoose.Schema(
     },
     usedProvider: {
       type: String,
-      enum: ['mrobotics', 'realrobo', null],
+      enum: ['mrobotics', 'realrobo', 'rkvrobo', null],
       default: null,
     },
     providerStatus: {

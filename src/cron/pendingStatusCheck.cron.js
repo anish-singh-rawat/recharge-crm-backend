@@ -5,6 +5,7 @@ import { walletService } from '../services/wallet.service.js';
 import { resolveProviderNameForTxn } from '../services/recharge.service.js';
 import { mroboticsProvider } from '../services/providers/mrobotics/index.js';
 import { realroboProvider } from '../services/providers/realrobo/index.js';
+import { rkvroboProvider } from '../services/providers/rkvrobo/index.js';
 import { notificationRepository } from '../repositories/notification.repository.js';
 import { TRANSACTION_STATUS } from '../constants/transaction.js';
 import { NOTIFICATION_EVENT, NOTIFICATION_TYPE } from '../constants/notification.js';
@@ -27,6 +28,12 @@ const checkPendingBatch = async () => {
       try {
         // Route to correct provider based on usedProvider or operator's configured routing
         const providerName = await resolveProviderNameForTxn(txn);
+        if (providerName === 'rkvrobo') {
+          cronLogger.debug('Skipping RkvRobo pending check (status check endpoint unsupported)', {
+            txnId: txn.txnId,
+          });
+          continue;
+        }
         const isRealRobo = providerName === 'realrobo';
         const provider = isRealRobo ? realroboProvider : mroboticsProvider;
 
