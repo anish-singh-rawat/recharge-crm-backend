@@ -119,6 +119,7 @@ async function callProviderWithFallback({
     operatorCode: operator.code,
     amount,
     rkvEnabled: Boolean(rkvConfig?.enabled),
+    hasRkvToken: Boolean(rkvConfig?.apiToken || env.rkvrobo.apiToken),
     rkvConfiguredPlans: rkvConfig?.jioAmounts || [],
     isRkvRoboPlanMatch,
     fallbackOnFail: rkvConfig?.fallbackOnFail ?? null,
