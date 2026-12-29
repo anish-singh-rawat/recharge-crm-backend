@@ -255,47 +255,49 @@ async function callProviderWithFallback({
         ? err.message
         : err.errorMessage || 'Provider error';
 
-      // ── Timeout recovery: don't fail immediately; check what the provider says ──
-      if (err.isTimeout && providerName === 'rkvrobo') {
-        rechargeLogger.warn(`RkvRobo timed out for ${txnId} — keeping PENDING to protect wallet`, { txnId });
-        err.isPendingTimeout = true;
-        err.usedProvider = providerName;
-        throw err;
-      }
-
-      if (err.isTimeout && providerName === 'realrobo') {
-        rechargeLogger.warn(`RealRobo timed out for ${txnId} — checking status before failing`, { txnId });
+      // ── Timeout recovery: check live status before failing/refunding ─────────
+      if (err.isTimeout && (providerName === 'rkvrobo' || providerName === 'realrobo')) {
+        const label = providerName === 'rkvrobo' ? 'RkvRobo' : 'RealRobo';
+        rechargeLogger.warn(`${label} timed out for ${txnId} — checking status before failing`, { txnId });
         try {
-          const statusResult = await realroboProvider.checkStatus(txnId);
-          rechargeLogger.info(`RealRobo post-timeout status check`, { txnId, status: statusResult.status });
+          const statusResult =
+            providerName === 'rkvrobo'
+              ? await rkvroboProvider.checkStatus(rkvUniqueId || txnId, {
+                  baseUrl: rkvConfig?.baseUrl || env.rkvrobo.baseUrl,
+                  apiToken: rkvConfig?.apiToken || env.rkvrobo.apiToken,
+                })
+              : await realroboProvider.checkStatus(txnId);
+
+          rechargeLogger.info(`${label} post-timeout status check`, { txnId, status: statusResult.status });
 
           if (statusResult.status === TRANSACTION_STATUS.SUCCESS) {
-            // The recharge actually succeeded — return it as success
             return {
               result: {
                 ...statusResult,
-                rawResponse: statusResult,
+                rawResponse: statusResult.rawResponse || statusResult,
               },
               usedProvider: providerName,
             };
           }
 
           if (statusResult.status === TRANSACTION_STATUS.FAILED) {
-            // Confirmed failed — propagate normally so refund happens below
-            lastError = err;
+            lastError = new Error(statusResult.message || errMsg);
+            lastError.rawResponse = statusResult.rawResponse || err.rawResponse;
+            lastError.providerResult = statusResult;
             lastError.usedProvider = providerName;
+            if (!hasNextProvider) {
+              return { result: statusResult, usedProvider: providerName };
+            }
             continue;
           }
 
-          // Pending / unconfirmed — keep funds on hold; let webhook/cron resolve it
           err.isPendingTimeout = true;
           err.usedProvider = providerName;
           err.statusCheckResult = statusResult;
           throw err;
         } catch (statusErr) {
           if (statusErr.isPendingTimeout) throw statusErr;
-          // Status check itself failed — mark as pending so cron can resolve later
-          rechargeLogger.warn(`RealRobo status check failed after timeout`, { txnId, error: statusErr.message });
+          rechargeLogger.warn(`${label} status check failed after timeout`, { txnId, error: statusErr.message });
           err.isPendingTimeout = true;
           err.usedProvider = providerName;
           throw err;
@@ -744,17 +746,28 @@ export const rechargeService = {
     if (!txn) throw new NotFoundError('Transaction not found');
 
     const providerName = await resolveProviderNameForTxn(txn);
-    const provider =
-      providerName === 'rkvrobo'
-        ? rkvroboProvider
-        : providerName === 'realrobo'
-          ? realroboProvider
-          : mroboticsProvider;
-    const checkId = providerName === 'mrobotics'
-      ? (txn.providerTxnId || txn.txnId)
-      : txn.txnId;
+    let statusResult;
 
-    const statusResult = await provider.checkStatus(checkId, txn.txnId);
+    if (providerName === 'rkvrobo') {
+      const rkvConfig = await rkvroboConfigService.getDecryptedConfig().catch(() => null);
+      const token = rkvConfig?.apiToken || env.rkvrobo.apiToken;
+      if (!token) {
+        throw new RechargeError('RkvRobo API token is not configured');
+      }
+      const checkId =
+        txn.providerResponse?.transid ||
+        (txn.retryCount > 0 ? `${txn.txnId}_R${txn.retryCount}` : txn.txnId);
+      statusResult = await rkvroboProvider.checkStatus(checkId, {
+        baseUrl: rkvConfig?.baseUrl || env.rkvrobo.baseUrl,
+        apiToken: token,
+      });
+    } else {
+      const provider = providerName === 'realrobo' ? realroboProvider : mroboticsProvider;
+      const checkId = providerName === 'mrobotics'
+        ? (txn.providerTxnId || txn.txnId)
+        : txn.txnId;
+      statusResult = await provider.checkStatus(checkId, txn.txnId);
+    }
 
     rechargeLogger.info('Admin sync-status result', {
       txnId,

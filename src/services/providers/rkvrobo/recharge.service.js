@@ -1,6 +1,21 @@
 import { rkvroboRequest } from './client.js';
 import { rkvroboMapperService } from './mapper.service.js';
 import env from '../../../config/env.js';
+import { RechargeError } from '../../../helpers/error.helper.js';
+
+const STATUS_LOOKUP_NON_ORDER_ERRORS = new Set([
+  'TOKEN_REQUIRED',
+  'INVALID_TOKEN_FORMAT',
+  'INVALID_TOKEN',
+  'IP_NOT_ALLOWED',
+  'UNIQUE_ID_REQUIRED',
+  'INVALID_UNIQUE_ID',
+  'RATE_LIMIT_EXCEEDED',
+  'NOT_FOUND',
+  'ORDER_NOT_FOUND',
+  'SERVICE_PLAN_INACTIVE',
+  'SERVICE_NOT_AVAILABLE',
+]);
 
 function formatAmount(amount) {
   const num = Number(amount);
@@ -58,12 +73,32 @@ export const rkvroboRechargeService = {
     return rkvroboMapperService.mapRechargeResponse(raw);
   },
 
-  async checkStatus() {
-    const err = new Error(
-      'RkvRobo status check API is not configured. Please verify the order on https://robo.rkvrobo.in/myjio before updating manually.',
-    );
-    err.isStatusUnsupported = true;
-    err.statusCode = 400;
-    throw err;
+  async checkStatus(
+    uniqueId,
+    {
+      baseUrl = env.rkvrobo.baseUrl,
+      apiToken = env.rkvrobo.apiToken,
+      timeoutMs = env.rkvrobo.timeoutMs,
+    } = {},
+  ) {
+    const cleanUniqueId = sanitizeUniqueId(uniqueId);
+    const raw = await rkvroboRequest({
+      endpoint: '/api/RechargeStatus',
+      params: { UniqueId: cleanUniqueId },
+      baseUrl,
+      apiToken,
+      timeoutMs,
+    });
+
+    if (
+      raw &&
+      typeof raw === 'object' &&
+      raw.error_code &&
+      STATUS_LOOKUP_NON_ORDER_ERRORS.has(String(raw.error_code).toUpperCase())
+    ) {
+      throw new RechargeError(raw.message || `RkvRobo status check failed: ${raw.error_code}`);
+    }
+
+    return rkvroboMapperService.mapStatusResponse(raw);
   },
 };

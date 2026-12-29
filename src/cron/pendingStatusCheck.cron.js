@@ -6,6 +6,7 @@ import { resolveProviderNameForTxn } from '../services/recharge.service.js';
 import { mroboticsProvider } from '../services/providers/mrobotics/index.js';
 import { realroboProvider } from '../services/providers/realrobo/index.js';
 import { rkvroboProvider } from '../services/providers/rkvrobo/index.js';
+import { rkvroboConfigService } from '../services/rkvroboConfig.service.js';
 import { notificationRepository } from '../repositories/notification.repository.js';
 import { TRANSACTION_STATUS } from '../constants/transaction.js';
 import { NOTIFICATION_EVENT, NOTIFICATION_TYPE } from '../constants/notification.js';
@@ -24,32 +25,48 @@ const checkPendingBatch = async () => {
 
     cronLogger.info(`Pending check cron: checking ${pending.length} transactions`);
 
+    let cachedRkvConfig;
+
     for (const txn of pending) {
       try {
         // Route to correct provider based on usedProvider or operator's configured routing
         const providerName = await resolveProviderNameForTxn(txn);
+        let statusResult;
+
         if (providerName === 'rkvrobo') {
-          cronLogger.debug('Skipping RkvRobo pending check (status check endpoint unsupported)', {
-            txnId: txn.txnId,
+          if (cachedRkvConfig === undefined) {
+            cachedRkvConfig = await rkvroboConfigService.getDecryptedConfig().catch(() => null);
+          }
+          const token = cachedRkvConfig?.apiToken || env.rkvrobo.apiToken;
+          if (!token) {
+            cronLogger.warn('Skipping RkvRobo pending check: API token not configured', {
+              txnId: txn.txnId,
+            });
+            continue;
+          }
+          const checkId = txn.retryCount > 0 ? `${txn.txnId}_R${txn.retryCount}` : txn.txnId;
+          statusResult = await rkvroboProvider.checkStatus(checkId, {
+            baseUrl: cachedRkvConfig?.baseUrl || env.rkvrobo.baseUrl,
+            apiToken: token,
           });
-          continue;
+        } else {
+          const isRealRobo = providerName === 'realrobo';
+          const provider = isRealRobo ? realroboProvider : mroboticsProvider;
+
+          // RealRobo uses our internal txnId (req_id); MRobotics uses providerTxnId or txnId
+          const checkId = isRealRobo
+            ? txn.txnId
+            : (txn.providerTxnId || txn.txnId);
+
+          if (!checkId) {
+            cronLogger.warn('Skipping txn with no checkable ID', { txnId: txn.txnId });
+            continue;
+          }
+
+          statusResult = isRealRobo
+            ? await provider.checkStatus(checkId)
+            : await provider.checkStatus(checkId, txn.txnId);
         }
-        const isRealRobo = providerName === 'realrobo';
-        const provider = isRealRobo ? realroboProvider : mroboticsProvider;
-
-        // RealRobo uses our internal txnId (req_id); MRobotics uses providerTxnId or txnId
-        const checkId = isRealRobo
-          ? txn.txnId
-          : (txn.providerTxnId || txn.txnId);
-
-        if (!checkId) {
-          cronLogger.warn('Skipping txn with no checkable ID', { txnId: txn.txnId });
-          continue;
-        }
-
-        const statusResult = isRealRobo
-          ? await provider.checkStatus(checkId)
-          : await provider.checkStatus(checkId, txn.txnId);
 
         if (statusResult.status === txn.status) continue;
 

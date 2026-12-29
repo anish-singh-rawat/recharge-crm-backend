@@ -62,6 +62,35 @@ export const rkvroboMapperService = {
     };
   },
 
+  mapStatusResponse(raw) {
+    if (!raw || typeof raw !== 'object') {
+      return {
+        status: TRANSACTION_STATUS.PENDING,
+        providerStatus: 'unknown',
+        providerTxnId: null,
+        operatorRef: null,
+        responseCode: null,
+        message: 'Invalid status response from RkvRobo',
+        rawResponse: raw,
+      };
+    }
+
+    const internalStatus = resolveStatus(raw.status, TRANSACTION_STATUS.PENDING);
+    const providerTxnId = raw.rkv_transaction_id ? String(raw.rkv_transaction_id) : null;
+    const operatorRef = raw.optransid ? String(raw.optransid) : null;
+
+    return {
+      status: internalStatus,
+      providerStatus: String(raw.status ?? '').toLowerCase(),
+      providerTxnId,
+      operatorRef,
+      responseCode: raw.error_code ? String(raw.error_code) : null,
+      message: buildMessage(raw),
+      balance: raw.lapu_balance ?? null,
+      rawResponse: raw,
+    };
+  },
+
   mapWebhookPayload(payload) {
     if (!payload || typeof payload !== 'object') {
       return {

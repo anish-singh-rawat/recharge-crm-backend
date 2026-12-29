@@ -4,7 +4,7 @@ import { rkvroboMapperService } from './mapper.service.js';
 
 export const rkvroboProvider = {
   recharge: (params) => rkvroboRechargeService.doRecharge(params),
-  checkStatus: (txnId) => rkvroboRechargeService.checkStatus(txnId),
+  checkStatus: (uniqueId, options) => rkvroboRechargeService.checkStatus(uniqueId, options),
   checkWebhookDuplicate: (payload) => rkvroboWebhookService.checkDuplicate(payload),
   normaliseWebhook: (payload) => rkvroboWebhookService.normalise(payload),
   logWebhook: (data) => rkvroboWebhookService.logWebhook(data),
