@@ -1,7 +1,6 @@
 import { rkvroboRequest } from './client.js';
 import { rkvroboMapperService } from './mapper.service.js';
 import env from '../../../config/env.js';
-import { RechargeError } from '../../../helpers/error.helper.js';
 
 function formatAmount(amount) {
   const num = Number(amount);
@@ -60,10 +59,11 @@ export const rkvroboRechargeService = {
   },
 
   async checkStatus() {
-    const err = new RechargeError(
-      'RkvRobo does not support live status sync API. Please check this order on the RkvRobo dashboard (https://robo.rkvrobo.in) or wait for callback.',
+    const err = new Error(
+      'RkvRobo status check API is not configured. Please verify the order on https://robo.rkvrobo.in/myjio before updating manually.',
     );
     err.isStatusUnsupported = true;
+    err.statusCode = 400;
     throw err;
   },
 };
